@@ -1,0 +1,188 @@
+# BLICK — Demo-Shop für Tracking und KI-Werbung
+
+BLICK ist ein Lernshop für Workshops mit 90 fiktiven Produkten aus neun Kategorien, getrennten Teilnahmen, Shopping-Budget und persönlichen sowie gemeinsamen Auswertungen. Er verbindet Produktseiten, Klicktracking, Interessenprofile, personalisierte Anzeigen und einen vollständigen Demo-Checkout.
+
+## Starten
+
+Node.js ab Version 22.13 wird benötigt (inklusive `node:sqlite`). Zusätzliche Pakete sind für diese Anwendung nicht erforderlich.
+
+```sh
+cp .env.example .env
+# In .env ein eigenes ADMIN_PASSWORD setzen.
+npm start
+```
+
+Den Shop unter http://127.0.0.1:3000 und das Backend unter http://127.0.0.1:3000/admin öffnen. Beenden mit `Ctrl+C`. Läuft bereits eine ältere Version, den bisherigen Prozess mit `Ctrl+C` beenden und neu starten.
+
+Ein alternatives Beispiel mit anderem Port folgt.
+
+```sh
+PORT=3001 npm start
+```
+
+`npm run dev` startet mit automatischem Server-Neustart bei Codeänderungen. Frontend-Änderungen werden nach dem Neuladen des Browsers sichtbar. Der Server bindet an `127.0.0.1` und ist auf diesem Computer erreichbar.
+
+## Wo der KI-Aspekt steckt
+
+Die Anwendung unterstützt zwei Auswertungen, deren Herkunft in Profil und Anzeigen sichtbar ist.
+
+| Betriebsart | Verhalten |
+| --- | --- |
+| Lokale Punkteauswertung | Gewichtet Aktionen, findet die stärkste Kategorie, bevorzugt bisher ungesehene Artikel und wählt einen vordefinierten Anzeigentext. Funktioniert offline. |
+| Echte KI | Übermittelt zusammengefasste Produktaktionen an die OpenAI Responses API. Das Modell formuliert eine Interessenvermutung samt Unsicherheit, wählt vier Produkte mit Begründungen und erstellt passende Werbetexte. |
+
+Die lokale Auswertung ist aktiv. Die echte KI wird erst in einem späteren Einrichtungsschritt freigeschaltet.
+
+### KI-Anbindung folgt später
+
+Die Workshop-Version verwendet ausschließlich die lokale Punkteauswertung. Der KI-Schalter ist in der Oberfläche gesperrt; die HTTP-API lässt eine Aktivierung ebenfalls nicht zu. Auch ein gesetzter `OPENAI_API_KEY` aktiviert keine externen Aufrufe. Die vorhandene Implementierung in `ai.js` bleibt für einen späteren Einrichtungsschritt erhalten und wird mit simulierten Antworten getestet.
+
+Die folgenden Angaben beschreiben diese vorbereitete Implementierung, nicht den aktuell aktivierten Workshop-Betrieb.
+
+Der Schlüssel bleibt serverseitig. `.env` ist in `.gitignore` aufgenommen. API-Aufrufe können Kosten im verwendeten OpenAI-Konto verursachen.
+
+Das Modell erhält Produkt-ID, Kategorie, Aktionsart und Häufigkeit sowie den Produktkatalog und ausgeschlossene Kategorien. Sitzungs-ID, Cookies, genaue Aktionszeitstempel und Bestelldaten werden ausgelassen. Die Anwendung verwendet `store: false`. Beim Ausschalten der KI wird die laufende Auswertung abgebrochen und ihre lokale Antwort verworfen.
+
+Die Implementierung verwendet strukturierte JSON-Ausgaben und prüft Produkt-IDs, Ausschlüsse, eindeutige Empfehlungen sowie tatsächlich beobachtete Belege. Modelltexte werden vor der Darstellung als HTML maskiert. Mehrere schnelle Aktionen werden gebündelt, zwischen Analyse-Starts liegen mindestens zehn Sekunden pro laufender Auswertungsfolge. Ein Aufruf wird nach zwanzig Sekunden abgebrochen. Bei Fehlern übernimmt die lokale Auswertung und das Backend zeigt den Grund an.
+
+Grundlagen sind die offizielle Dokumentation zu [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses) und die [Modellbeschreibung](https://developers.openai.com/api/docs/models/gpt-4.1-mini).
+
+## Wie Werbung geschaltet wird
+
+Nach einem Produktaufruf kann der Shop beispielsweise Gaming als stärkste Kategorie vermuten. Daraus entstehen passende Produktempfehlungen. Eine Anzeige bewirbt eines dieser Produkte mit Bild, Text und Link zur Produktseite.
+
+Mit aktivierter KI kommen Auswahl, Begründungen und die Anzeigentexte vom Modell. Die Oberfläche zeigt „KI-generiert“. Im lokalen Modus zeigt sie „Regelbasiert personalisiert“ beziehungsweise „Allgemeine Anzeige“.
+
+Die Anzeigen erscheinen innerhalb des Demo-Shops auf Startseite, Produktseiten und zur Kontrolle im Profil und Backend. Ein externes Werbenetzwerk ist für dieses Unterrichtsexperiment nicht angebunden.
+
+Die Schalter wirken unabhängig voneinander.
+
+| Schalter | Wirkung |
+| --- | --- |
+| Tracking | Stoppt neue Profil-Ereignisse. Bestehende Daten können weiter ausgewertet oder gelöscht werden. |
+| Personalisierung | Schaltet auf allgemeine Produktauswahl und allgemeine Anzeigen um. Die echte KI pausiert. |
+| Werbung | Blendet sämtliche Anzeigen im Shop aus. Empfehlungen bleiben verfügbar. |
+| Dark Patterns | Schaltet alle simulierten Verkaufstricks gemeinsam ab. |
+| Echte KI verwenden | In dieser Version gesperrt; spätere Einrichtung vorgesehen. |
+
+## Karussell und Kategorien
+
+Der Hero der Startseite zeigt ein horizontales Karussell mit vier verlinkten Produkten. Foto und Produktbeschriftung führen direkt zur Produktseite. Ohne Interessenprofil enthält es eine allgemeine Auswahl mit Sound Over als erstem Produkt. Bei aktiver Personalisierung verwendet es die aktuellen Empfehlungen.
+
+Der automatische Wechsel erfolgt alle sechs Sekunden. Vor/Zurück, die Produktpunkte und eine Pause-Taste erlauben manuelle Bedienung. Bei Hover, Tastaturfokus und verborgenem Browser-Tab pausiert der Wechsel. Mit reduzierten Bewegungen startet es pausiert. Bei ausgeschalteter Werbung zeigt der Hero ein einzelnes, verlinktes Sortimentmotiv.
+
+`/kategorien` zeigt neun bebilderte Kategorien mit tatsächlicher Produktanzahl und Einstiegspreis. Jede Kategorie besitzt eine eigene Adresse, etwa `/kategorie/sport` oder `/kategorie/kreativitaet`. Dort stehen die passenden Produkte mit Suche und Sortierung. Kategorie-Auswahl, Produkt-Breadcrumbs und Links auf der Startseite führen zu diesen Seiten. Die Adressen sind direkt aufrufbar und unterstützen die Zurück-Taste des Browsers.
+
+## Produktseiten und Dark Patterns
+
+Jedes Produkt hat eine direkt aufrufbare Seite wie `/produkt/p13`. Dazu gehören Foto, Beschreibung, aktueller Preis, Lieferinformationen, Merkliste, Warenkorbaktionen, Zubehör und weitere Artikel der Kategorie.
+
+Größen passen zum Produkttyp: Easy Cap hat One Size, Off Day die Kleidergrößen XS bis XL und Cloud Socks drei Größenbereiche. Beim Everyday Runner stehen EU 36 bis 45 sowie UK, US Herren und US Damen zur Auswahl. Der Wechsel des Größensystems erhält die ausgewählte physische Größe. Die aufklappbare Tabelle verwendet als Demo-Zuordnung die [Nike-Größentabelle für Erwachsenenschuhe](https://www.nike.com/gb/size-fit/mens-footwear); Passformen realer Marken können abweichen.
+
+Bei mehreren Größen ist vor dem Hinzufügen eine Auswahl erforderlich. Unterschiedliche Größen desselben Produkts bilden eigene Warenkorbpositionen. Die Größe lässt sich dort ändern und erscheint auch beim Prüfen und auf der Bestellbestätigung. Gleiche Varianten werden zusammengeführt. Automatisch ergänzte Socken passen zur gewählten EU-Schuhgröße. Die API akzeptiert bei `/api/cart` eine `variantId`; `/api/cart/variant` ändert eine Position anhand von `lineId` und `variantId`.
+
+Jedes Produkt erhält pro Sitzung zufällig genau einen von vier Verkaufstricks. Die Verteilung ist ausgeglichen, je 22 oder 23 Produkte erhalten denselben Typ. Die Zuordnung bleibt bei Seitenwechseln, Neuladen und Änderungen der Schalter stabil. Eine neue Teilnahme verteilt die Beispiele neu.
+
+Die Typen lassen sich in den Einstellungen oder im Backend abschalten. Ein deaktivierter Typ entfällt bei den betroffenen Produkten. Auf jeder Produktseite lässt sich das einzelne Beispiel zusätzlich unter „Einstellungen für dieses Produkt“ deaktivieren. Die Admin-Ansicht kann die Hauptschalter pro laufender Teilnahme ändern und Vorgaben für neue Teilnahmen festlegen.
+
+| Verkaufstrick | Verhalten in der Demo |
+| --- | --- |
+| Countdown | Ein fünfminütiges Angebot läuft für die Sitzung ab. Seitenwechsel und Neuladen starten den Countdown nicht neu. Bei null erscheint „Angebotszeit abgelaufen“. |
+| Geringe Lagerbestände | Produktabhängige, künstlich niedrige Stückzahlen vermitteln Knappheit. |
+| Live-Aktivitäten | Wechselnde Besucherzahlen, Kauf- und Warenkorbmeldungen vermitteln soziale Bestätigung. Alle Meldungen sind simuliert. |
+| Sneak into Basket | Bei einem Produkt mit dieser Zuordnung wird beim bewussten Hinzufügen ein passender Zusatzartikel automatisch ergänzt, zum Beispiel Headset zum Controller oder Plektren zur Gitarre. |
+
+Automatisch ergänzte Artikel erhöhen die Gesamtsumme. Im Warenkorb, beim Prüfen und auf der Bestätigung sind sie als automatisch ergänzt erkennbar und entfernbar. Sie zählen nicht als eigene Interessenaktion. Ein entfernter Zusatzartikel wird während derselben Sitzung nicht erneut automatisch ergänzt. Beim Ausschalten von Sneak into Basket oder des Hauptschalters werden verbleibende automatische Artikel entfernt. Bewusst hinzugefügte Artikel bleiben erhalten.
+
+Die Einführung erklärt die Simulation vor dem ersten Stöbern. Der Checkout verwendet eine feste fiktive Lieferadresse und fiktive Zahlungsarten. Die drei Schritte sind Lieferung, Zahlung und Prüfung. Der Abschluss erzeugt eine Demo-Bestätigung mit den gekauften Artikeln und leert den Warenkorb. Sämtliche Beträge werden serverseitig berechnet. Ein zwischenzeitlich veränderter Warenkorb muss erneut geprüft werden, wiederholte Abschlussanfragen derselben Bestellung erzeugen keinen zweiten Einkauf.
+
+## Vorschlag für einen Durchlauf
+
+1. Unter `/teilnehmen` mit einem Spitznamen starten, Hinweise lesen und das fiktive Budget wählen, sofern die Workshop-Leitung die eigene Auswahl erlaubt. Danach Produkte ansehen, merken und zum Warenkorb hinzufügen.
+2. Die Empfehlungen und Anzeige auf der Produktseite ansehen.
+3. Im Warenkorb den automatisch ergänzten Artikel und die veränderte Summe entdecken.
+4. Einen Demo-Kauf abschließen, die eigene Auswahl prüfen und „Teilnahme beenden & auswerten“ wählen.
+5. Im Profil die erfassten Aktionen und die Begründungen untersuchen.
+6. Dark Patterns, Personalisierung und Tracking nacheinander ausschalten und erneut stöbern.
+
+## Daten und Interessenpunkte
+
+| Aktion | Punkte |
+| --- | --- |
+| Produkt anklicken | 1 |
+| Produktseite öffnen | 2 |
+| Favorit hinzufügen | 3 |
+| Zum Warenkorb hinzufügen | 5 |
+
+Ein Produktaufruf erzeugt einen Klick und eine Seitenaktion, zusammen 3 Punkte. Entfernen aus Merkliste oder Warenkorb zieht frühere Punkte nicht ab. Die angezeigten Prozentwerte beschreiben den Anteil an den Aktionspunkten und sind keine Wahrscheinlichkeiten für tatsächliche Interessen. Mit aktiver KI bleiben diese Punkte als nachvollziehbare Referenz sichtbar, das Modell begründet seine eigene Produktauswahl gesondert.
+
+„Trifft auf mich nicht zu“ schließt eine Kategorie von personalisierten Empfehlungen aus. „Keines interessiert mich“ zeigt eine allgemeine Auswahl. „Profil und Klickverlauf löschen“ entfernt die Interessenaktionen, Beobachtungen und KI-Antwort. Bestellungen und Teilnahme bleiben dabei erhalten. „Meine gesamte Teilnahme löschen“ entfernt zusätzlich Warenkorb, Merkliste, Bestellungen und Auswertung.
+
+## Teilnahmen, Budget und Auswertung
+
+- `/teilnehmen`: Spitzname (kein voller Name erforderlich), Hinweise und optional eigenes Startbudget. Gleiche Spitznamen bleiben durch zufällige Teilnahme-IDs getrennt.
+- **Orientierungsbudget:** Überschreiten ist erlaubt und wird ausgewertet.
+- **Festes Budget:** Der Server verhindert Bestellungen, deren Summe zusammen mit früheren Bestellungen das Limit überschreitet. Automatisch ergänzte Artikel zählen mit.
+- `/auswertung`: Bestellungen und Größen, Budgetvergleich, vermutete Interessen, angesehene Produkte, Merkliste, Anzeigenkontakte und Verkaufstricks. Eine Rückmeldung („Trifft zu“, „Teilweise“, „Trifft nicht zu“) ergänzt die Auswertung.
+- **Teilnahme beenden:** Friert weitere Shop-Aktionen ein. Rückmeldung, eigene Auswertung und Löschen bleiben verfügbar. „Nächste Person“ löst das Browserprofil von der abgeschlossenen Teilnahme; die Admin-Auswertung bleibt erhalten.
+- **Admin:** `/admin` erfordert `ADMIN_PASSWORD`. Übersicht je Runde, Einzelberichte, gemeinsame Kennzahlen, neue Runden, Teilnahme öffnen/schließen, Vorgaben und Hauptschalter pro laufender Person.
+- **Löschen:** Admins können einzelne Teilnahmen oder alle Teilnahmen einer Runde löschen. Bei der gesamten Runde ist der Rundennamen einzugeben; die Runde wird anschließend geschlossen. Die Summen werden beim nächsten Abruf aus den verbleibenden Profilen neu berechnet. Bereits heruntergeladene Exporte oder externe Backups sind davon nicht betroffen.
+
+Anzeigenkontakte zählen bei mindestens 50 % Sichtbarkeit pro Seitenaufruf und Anzeigenplatz. Anzeigenklicks und sichtbare Countdown-/Knappheits-/Aktivitäts-Signale werden getrennt von Interessenpunkten erfasst. Ohne Tracking entstehen keine neuen Beobachtungen. Die Kennzahlen zeigen Zusammenhänge, keine bewiesene Werbewirkung. Gruppenvergleiche verwenden aktuelle Einstellungen; es gibt keine zufällige Gruppenzuteilung.
+
+SQLite speichert Teilnahmen unter `DATABASE_PATH`, standardmäßig `data/blick.sqlite`. Profile bleiben über Server-Neustarts hinweg erhalten und werden erst durch die Löschfunktionen entfernt. Browserzugriff erfolgt über einen HttpOnly-/SameSite-Cookie mit sieben Tagen Gültigkeit, beim Hosting zusätzlich `Secure`. Der Admin-Bericht enthält die öffentliche Teilnahme-ID, nicht den Sitzungsschlüssel. Admin-Anmeldungen verfallen nach acht Stunden oder einem Server-Neustart. Fotos und Schrift werden lokal ausgeliefert.
+
+Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz mit gemeinsamem persistentem Datenträger vorgesehen; pro Runde werden höchstens 500 Teilnahmen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
+
+## GitHub und Hosting
+
+GitHub speichert den Quellcode. Für das Node-Backend und SQLite ist zusätzlich ein Web-Service erforderlich; GitHub Pages allein führt diesen Server nicht aus.
+
+Das Repository enthält `Dockerfile`, `.dockerignore`, `render.yaml` und GitHub Actions für Syntaxprüfung und Tests. `.env`, Datenbanken und Workshop-Daten sind vom Git- und Docker-Upload ausgeschlossen.
+
+Für Render ist eine einzelne Docker-Web-Service-Instanz mit persistentem Datenträger unter `/app/data` vorbereitet. Die Vorlage wählt den kostenpflichtigen Starter-Tarif und 1 GB Datenträger. Vor dem Bereitstellen Kosten im Anbieter-Dashboard prüfen. Anleitung: [Render mit Docker](https://render.com/docs/docker), [persistente Datenträger](https://render.com/docs/disks).
+
+Beim Hosting setzen:
+
+```env
+NODE_ENV=production
+HOST=0.0.0.0
+DATABASE_PATH=/app/data/blick.sqlite
+ADMIN_PASSWORD=ein-eigenes-geheimes-passwort
+PUBLIC_ORIGIN=https://deine-tatsaechliche-shop-adresse
+```
+
+`ADMIN_PASSWORD` muss im Produktionsbetrieb mindestens zwölf Zeichen haben; `PUBLIC_ORIGIN` muss die exakte HTTPS-Adresse ohne abschließenden Schrägstrich sein. Der Start wird ohne diese Angaben abgebrochen. Geheimnisse gehören in die Umgebungsvariablen des Hosting-Anbieters. `PORT` wird vom Anbieter gesetzt. `/healthz` dient als Healthcheck. Vor dem Workshop den vollständigen Ablauf mit zwei Geräten testen und den Umgang mit Datenaufbewahrung und Backups festlegen.
+
+Die Konfiguration ist vorbereitet; eine öffentliche Bereitstellung ist damit noch nicht erfolgt.
+
+## Dateien und Prüfung
+
+| Datei | Aufgabe |
+| --- | --- |
+| `server.js` | HTTP-Server, Sitzungscookie, Routing und API |
+| `experiment.js` | Profilgewichtung, Anzeigenauswahl, Warenkorb, Dark Patterns und Checkout |
+| `ai.js` | OpenAI-Anbindung, strukturierte Antworten, Validierung und Abbruch veralteter Analysen |
+| `catalog.js`, `catalog-extra.js` | 90 Produkte, neun Kategorien, Preise, Größen und Zubehörzuordnungen |
+| `storage.js` | SQLite-Speicherung für Teilnahmen und Workshop-Runden |
+| `workshop.js` | Budget, Einzelberichte, Beobachtungen und gemeinsame Kennzahlen |
+| `auth.js` | Admin-Anmeldung mit begrenzten Anmeldeversuchen |
+| `public/app.js` | Shop, Produktseiten, Verwaltung und Checkout |
+| `public/style.css` | Responsive Gestaltung |
+| `.env.example` | Vorlage für die optionale KI-Konfiguration |
+| `test/` | Regressionstests für Profil, automatische Artikel, Checkout und KI-Antworten |
+
+```sh
+npm run check
+npm test
+```
+
+Die automatisierten Prüfungen decken insbesondere automatische Zusatzartikel ohne falsche Interessenpunkte, das Ausschalten der Tricks, serverseitige Summen, Änderungen während des Checkouts, doppelte Abschlussanfragen, ausgelassene Sitzungsdaten und die Validierung von Modellantworten ab. Die externe API wird dabei durch kontrollierte Antworten ersetzt. Eine echte Modellanfrage konnte hier mangels eingerichteten Schlüssels nicht geprüft werden.
+
+Die Größen-Erweiterung ist zusätzlich durch Tests für Pflichtauswahl, getrennte Varianten, Größenänderungen, Zusammenführen, Bestellsnapshots und passende automatische Socken abgedeckt. In Safari wurden die Auswahl einer Schuhgröße, der Wechsel von EU zu US und die nachträgliche Größenänderung im Warenkorb geprüft.
+
+In Safari wurden zuvor Produktseiten, Anzeigen, Warenkorb und Checkout geprüft. Für diese Überarbeitung wurden der automatische horizontale Wechsel, die manuelle Karussell-Bedienung, der Hero-Link zur Sound-Over-Produktseite, die Kategorieübersicht, die Sport-Kategorie bei 390 Pixeln und das produktbezogene Ausschalten von Lagerknappheit geprüft. Alle 22 generierten Produktbilder wurden in einer Kontaktübersicht visuell kontrolliert und für die Auslieferung als JPEG optimiert. Eine vollständige automatisierte Prüfung sämtlicher Bildschirmgrößen steht noch aus.
+
+Alle Namen, Preise und Produktangaben sind Beispieldaten. Alle 90 Produkte referenzieren unterschiedliche Bilddateien. Die 42 neuen Artikel verwenden eigene SVG-Produktillustrationen, reproduzierbar über `node scripts/generate-catalog-art.mjs`. 22 der Produktaufnahmen wurden mit dem integrierten ImageGen-Tool neu erstellt, darunter Springseil, Widerstandsbänder, Campingbecher, Plektren, Zubehör und weitere zuvor doppelt oder unpassend bebilderte Artikel. Sie liegen unter `public/images/p<Produktnummer>.jpg` und sind auf der Produktseite als KI-generiert gekennzeichnet. Die vollständigen verwendeten Prompts und Dateinamen stehen in `public/images/generated-assets.json`. Die übrigen Unsplash-Aufnahmen sind illustrative Stockfotos. Bildquellen und generierte Motive sind in `public/images/sources.json` zugeordnet. DM Sans stammt aus dem [Google-Fonts-Repository](https://github.com/google/fonts/tree/main/ofl/dmsans). Die Schriftlizenz liegt in `public/FONT-LICENSE.txt`.
+
+Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Speicherung über Neustarts und dauerhaftes Löschen. Die abschließende Browserprüfung der Workshop-Oberfläche ist noch offen; der Computer-Use-Zugriff wurde im vorherigen Durchlauf gestoppt. Ein öffentlicher Hosting- und Lasttest steht ebenfalls aus.

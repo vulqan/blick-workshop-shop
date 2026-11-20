@@ -1,0 +1,16 @@
+{
+  "name": "blick-demo-shop",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Workshop-Shop mit getrennten Teilnahmen, Budget und Auswertung",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "check": "node --check server.js && node --check experiment.js && node --check ai.js && node --check auth.js && node --check storage.js && node --check workshop.js && node --check public/app.js && node --check catalog.js && node --check catalog-extra.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

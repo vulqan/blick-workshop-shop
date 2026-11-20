@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="BLICK – ein fiktiver Online-Shop zum Entdecken von Tracking und Personalisierung.">
+  <title>BLICK — Finde dein nächstes Ding.</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="demo-bar">Ein Shop. Ein Experiment. <span>Alle Produkte und Käufe sind fiktiv.</span></div>
+  <header class="header">
+    <a class="wordmark" href="/" aria-label="BLICK Startseite">blick<span>®</span></a>
+    <nav aria-label="Hauptnavigation">
+      <button data-view="shop" class="nav-button active">Entdecken</button>
+      <button data-view="categories" class="nav-button">Kategorien</button>
+      <button data-view="favorites" class="nav-button">Merkliste <span id="favorite-count">0</span></button>
+      <button data-view="profile" class="nav-button">Mein Profil</button>
+    </nav>
+    <div class="header-actions">
+      <button data-view="settings" class="icon-button" aria-label="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="3" fill="white"/><circle cx="16" cy="17" r="3" fill="white"/></svg></button>
+      <button data-view="cart" class="cart-button">Warenkorb <span id="cart-count">0</span></button>
+    </div>
+  </header>
+  <div id="participation-banner" class="participation-banner" hidden></div>
+  <main id="main" tabindex="-1"><p class="loading">Der Shop wird geladen …</p></main>
+  <footer><a class="wordmark" href="/">blick<span>®</span></a><p>Wie gut kennt mich die KI?<br>Eine Demo zu Tracking, Profiling und Werbung.</p><button data-view="admin" class="text-button">Experiment-Backend ↗</button></footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
