@@ -276,7 +276,7 @@ function productPage() {
   const related = products.filter(item => item.category === product.category && item.id !== product.id).slice(0, 4);
   main.innerHTML = `<section class="product-page">
     <nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="/" data-view="shop">Shop</a><span>/</span><button class="text-button" data-category="${product.category}">${product.category}</button><span>/</span><span>${product.name}</span></nav>
-    <div class="product-layout"><div class="product-gallery"><img src="${product.image}" alt="${product.subtitle}" width="800" height="800"><p>${product.imageIllustration ? 'Produktillustration' : product.imageGenerated ? 'KI-generiertes Produktbild' : 'Illustratives Produktfoto'} · fiktives Angebot</p></div>
+    <div class="product-layout"><div class="product-gallery"><img src="${product.image}" alt="${product.subtitle}" width="800" height="800"><p>${product.imageGenerated ? 'KI-generiertes Produktbild' : 'Illustratives Produktfoto'} · fiktives Angebot</p></div>
     <div class="product-purchase"><p class="subtle">${product.category} · ${product.sku}</p><h1>${product.name}</h1><p class="product-subtitle">${product.subtitle}</p>${priceMarkup(product, true)}<p class="price-note">Inkl. fiktiver MwSt. · Kostenloser Demo-Versand</p>
     ${patterns(product)}
     <p class="product-description">${product.description}</p>
