@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { WorkshopStore } from '../storage.js';
+import { WorkshopStore, inactivityLimit, participationLimit } from '../storage.js';
 import { joinRound, budgetStatus, personalReport, aggregateReports, recordTelemetry } from '../workshop.js';
 import { products } from '../catalog.js';
 import { changeCart, checkout } from '../experiment.js';
@@ -46,20 +46,21 @@ test('Beobachtungen werden dedupliziert, sind keine Interessenpunkte und stoppen
   recordTelemetry(session, { ...body, id: randomUUID() });
   assert.equal(personalReport(session).adViews, 1);
 });
-test('SQLite speichert Teilnahmen, löscht gezielt und lässt verspätete Speicheraufrufe keine Profile wiederherstellen', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'blick-storage-'));
-  const filename = path.join(dir, 'test.sqlite');
-  let store = new WorkshopStore(filename);
+test('Teilnahmen bleiben nur im RAM, verfallen und werden durch verspätete Änderungen nicht wiederhergestellt', () => {
+  const store = new WorkshopStore();
   const session = joinRound(store.activeRound(), { alias: 'Wolkenfuchs', budget: 5000, informed: true });
-  store.insert(session); store.close();
-  store = new WorkshopStore(filename);
-  assert.equal(store.sessions()[0].participant.alias, 'Wolkenfuchs');
+  store.insert(session);
+  assert.equal(store.sessions().length, 1);
+  assert.equal(new WorkshopStore().sessions().length, 0);
+  assert.equal(store.expired(session.touchedAt + inactivityLimit).length, 1);
+  session.touchedAt = session.createdAt + participationLimit;
+  assert.equal(store.expired(session.touchedAt).length, 1);
   store.delete(session.participant.id); store.save(session);
   assert.equal(store.sessions().length, 0);
-  store.close(); await rm(dir, { recursive: true, force: true });
+  store.close();
 });
 
-test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, Neustart, Abschluss, Runden und Löschen', { timeout: 30000 }, async t => {
+test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, RAM-Lebensdauer und Löschen', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'blick-http-'));
   const database = path.join(dir, 'test.sqlite');
   let child, base;
@@ -107,33 +108,53 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, Neustart, Abschluss, Runden und 
     assert(!JSON.stringify(overview).includes(clients.a.split('=')[1]));
     assert(!JSON.stringify(report).includes(clients.a.split('=')[1]));
   });
-  await t.test('Teilnahmen überstehen Neustarts, Abschluss friert Aktionen ein', async () => {
-    await stop(); await start();
-    assert.equal((await request('a', 'state')).value.events.length, 1);
-    assert.equal((await request('admin', 'admin/overview')).status, 401);
-    await request('a', 'participation/finish', {});
-    assert.equal((await request('a', 'cart', { productId: 'p13', delta: 1 })).status, 409);
-    assert.equal((await request('a', 'participation/feedback', { value: 'partly' })).status, 200);
-    assert.equal((await request('a', 'report')).value.participant.feedback, 'partly');
+  await t.test('Abschluss liefert genau eine Browserauswertung und löscht sofort aus Server und Admin', async () => {
+    const participantId = (await request('a', 'state')).value.participant.id;
+    const result = await request('a', 'participation/finish', {});
+    assert.equal(result.status, 200);
+    assert.equal(result.value.report.actions, 1);
+    assert(result.value.report.participant.completedAt);
+    assert.equal(result.value.state.participant, null);
+    assert(result.cookie.includes('Max-Age=0'));
+    assert.equal((await request('a', 'report')).value, null);
+    assert.equal((await request('a', 'cart', { productId: 'p13', delta: 1 })).status, 401);
+    assert.equal((await request('a', 'participation/finish', {})).status, 401);
+    assert.equal((await request('admin', `admin/participant?id=${participantId}`)).status, 404);
+    const overview = (await request('admin', 'admin/overview')).value;
+    assert.equal(overview.participants.length, 1);
+    assert.equal(overview.summary.categories.find(item => item.category === 'Gaming').views, 0);
   });
   await t.test('Neue Runde trennt die Berichte und Löschen entfernt Profile dauerhaft', async () => {
-    await request('admin', 'admin/login', { password: 'workshop-test-password' });
     const created = await request('admin', 'admin/round/create', { name: 'Zweite Runde', budget: 5000, ownBudget: false, budgetMode: 'hard' });
     assert.equal(created.status, 200, JSON.stringify(created.value));
     assert.equal(created.value.participants.length, 0);
-    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 2);
+    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 1);
     const old = (await request('admin', `admin/overview?round=${roundId}`)).value;
     const b = (await request('b', 'state')).value;
     await request('admin', 'admin/participant/delete', { id: b.participant.id, roundId });
     assert.equal((await request('b', 'state')).value.participant, null);
     assert.equal((await request('b', 'event', { productId: 'p1', type: 'detail' })).status, 401);
-    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 1);
+    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 0);
     assert.equal((await request('admin', 'admin/round/delete-data', { roundId, confirmation: 'wrong' })).status, 400);
     await request('admin', 'admin/round/delete-data', { roundId, confirmation: old.round.name });
     assert.equal((await request('a', 'state')).value.participant, null);
-    await stop(); await start();
-    await request('admin', 'admin/login', { password: 'workshop-test-password' });
     const overview = (await request('admin', `admin/overview?round=${roundId}`)).value;
     assert.equal(overview.summary.participants, 0); assert.equal(overview.summary.adViews, 0); assert.equal(overview.round.open, false);
   });
+  await t.test('Cookies sind sitzungsgebunden, Neustarts verlieren alle Profile und schreiben keine Datenbank', async () => {
+    const joined = await request('stranger', 'participation/join', { alias: 'Vergänglicher Fuchs', budget: 10000, informed: true });
+    assert.equal(joined.status, 200);
+    assert(!joined.cookie.includes('Max-Age=')); assert(!joined.cookie.includes('Expires='));
+    await request('stranger', 'event', { productId: 'p13', type: 'detail' });
+    assert.equal((await request('stranger', 'state')).value.events.length, 1);
+    await stop(); await start();
+    assert.equal((await request('stranger', 'state')).value.participant, null);
+    assert.equal((await request('stranger', 'report')).value, null);
+    await request('admin', 'admin/login', { password: 'workshop-test-password' });
+    const overview = (await request('admin', 'admin/overview')).value;
+    assert.equal(overview.participants.length, 0);
+    assert.equal(overview.rounds.length, 1);
+    assert.deepEqual(await readdir(dir), []);
+  });
+
 });

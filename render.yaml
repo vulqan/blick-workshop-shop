@@ -2,7 +2,7 @@ services:
   - type: web
     name: blick-workshop-shop
     runtime: docker
-    plan: starter
+    plan: free
     numInstances: 1
     healthCheckPath: /healthz
     envVars:
@@ -10,13 +10,7 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: DATABASE_PATH
-        value: /app/data/blick.sqlite
       - key: ADMIN_PASSWORD
         sync: false
       - key: PUBLIC_ORIGIN
         sync: false
-    disk:
-      name: blick-workshop-data
-      mountPath: /app/data
-      sizeGB: 1

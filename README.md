@@ -4,7 +4,7 @@ BLICK ist ein Lernshop für Workshops mit 90 fiktiven Produkten aus neun Kategor
 
 ## Starten
 
-Node.js ab Version 22.13 wird benötigt (inklusive `node:sqlite`). Zusätzliche Pakete sind für diese Anwendung nicht erforderlich.
+Node.js ab Version 22 wird benötigt. Zusätzliche Pakete sind für diese Anwendung nicht erforderlich.
 
 ```sh
 cp .env.example .env
@@ -118,41 +118,42 @@ Ein Produktaufruf erzeugt einen Klick und eine Seitenaktion, zusammen 3 Punkte. 
 
 „Trifft auf mich nicht zu“ schließt eine Kategorie von personalisierten Empfehlungen aus. „Keines interessiert mich“ zeigt eine allgemeine Auswahl. „Profil und Klickverlauf löschen“ entfernt die Interessenaktionen, Beobachtungen und KI-Antwort. Bestellungen und Teilnahme bleiben dabei erhalten. „Meine gesamte Teilnahme löschen“ entfernt zusätzlich Warenkorb, Merkliste, Bestellungen und Auswertung.
 
-## Teilnahmen, Budget und Auswertung
+## Teilnahmen nur während der Sitzung
 
 - `/teilnehmen`: Spitzname (kein voller Name erforderlich), Hinweise und optional eigenes Startbudget. Gleiche Spitznamen bleiben durch zufällige Teilnahme-IDs getrennt.
 - **Orientierungsbudget:** Überschreiten ist erlaubt und wird ausgewertet.
 - **Festes Budget:** Der Server verhindert Bestellungen, deren Summe zusammen mit früheren Bestellungen das Limit überschreitet. Automatisch ergänzte Artikel zählen mit.
-- `/auswertung`: Bestellungen und Größen, Budgetvergleich, vermutete Interessen, angesehene Produkte, Merkliste, Anzeigenkontakte und Verkaufstricks. Eine Rückmeldung („Trifft zu“, „Teilweise“, „Trifft nicht zu“) ergänzt die Auswertung.
-- **Teilnahme beenden:** Friert weitere Shop-Aktionen ein. Rückmeldung, eigene Auswertung und Löschen bleiben verfügbar. „Nächste Person“ löst das Browserprofil von der abgeschlossenen Teilnahme; die Admin-Auswertung bleibt erhalten.
-- **Admin:** `/admin` erfordert `ADMIN_PASSWORD`. Übersicht je Runde, Einzelberichte, gemeinsame Kennzahlen, neue Runden, Teilnahme öffnen/schließen, Vorgaben und Hauptschalter pro laufender Person.
-- **Löschen:** Admins können einzelne Teilnahmen oder alle Teilnahmen einer Runde löschen. Bei der gesamten Runde ist der Rundennamen einzugeben; die Runde wird anschließend geschlossen. Die Summen werden beim nächsten Abruf aus den verbleibenden Profilen neu berechnet. Bereits heruntergeladene Exporte oder externe Backups sind davon nicht betroffen.
+- `/auswertung`: Während der Teilnahme ein Zwischenstand; nach Abschluss eine einmalig an den Browser übergebene Auswertung mit Budgetvergleich, Interessen, Anzeigen und Bestellungen. Die Abschlussauswertung und Rückmeldung existieren ausschließlich im JavaScript-Arbeitsspeicher des offenen Tabs. Es gibt keinen Download und keine Speicherung in Local Storage, Session Storage oder IndexedDB.
+- **Teilnahme beenden:** Der Server gibt den Bericht einmalig zurück und löscht die Teilnahme sofort aus dem Arbeitsspeicher und der Admin-Übersicht. Ein erneuter Aufruf kann sie nicht abrufen. „Auswertung schließen & verwerfen“, Neuladen oder Schließen des Tabs verwirft auch die Browserauswertung.
+- **Admin:** `/admin` erfordert `ADMIN_PASSWORD`. Live-Übersicht je Runde, Einzelberichte und gemeinsame Kennzahlen ausschließlich laufender Teilnahmen; neue Runden, Teilnahme öffnen/schließen, Vorgaben und Hauptschalter pro laufender Person. Nach dem Abschluss entfällt die Person aus allen Summen. Die Ansicht aktualisiert sich im sichtbaren Tab alle fünf Sekunden. Es gibt kein Archiv abgeschlossener Profile und keine nachträgliche Gesamtauswertung aller Personen.
+- **Löschen:** Admins können einzelne Teilnahmen oder alle Teilnahmen einer Runde löschen. Bei der gesamten Runde ist der Rundennamen einzugeben; die Runde wird anschließend geschlossen. Die Summen werden beim nächsten Abruf aus den verbleibenden Profilen neu berechnet. Die Anwendung erstellt keine Exporte oder Datenbank-Backups.
 
 Anzeigenkontakte zählen bei mindestens 50 % Sichtbarkeit pro Seitenaufruf und Anzeigenplatz. Anzeigenklicks und sichtbare Countdown-/Knappheits-/Aktivitäts-Signale werden getrennt von Interessenpunkten erfasst. Ohne Tracking entstehen keine neuen Beobachtungen. Die Kennzahlen zeigen Zusammenhänge, keine bewiesene Werbewirkung. Gruppenvergleiche verwenden aktuelle Einstellungen; es gibt keine zufällige Gruppenzuteilung.
 
-SQLite speichert Teilnahmen unter `DATABASE_PATH`, standardmäßig `data/blick.sqlite`. Profile bleiben über Server-Neustarts hinweg erhalten und werden erst durch die Löschfunktionen entfernt. Browserzugriff erfolgt über einen HttpOnly-/SameSite-Cookie mit sieben Tagen Gültigkeit, beim Hosting zusätzlich `Secure`. Der Admin-Bericht enthält die öffentliche Teilnahme-ID, nicht den Sitzungsschlüssel. Admin-Anmeldungen verfallen nach acht Stunden oder einem Server-Neustart. Fotos und Schrift werden lokal ausgeliefert.
+Es gibt keine Datenbank und keine Dateispeicherung für Teilnahmen. `storage.js` verwaltet ausschließlich JavaScript-Maps im Arbeitsspeicher. `DATABASE_PATH` wird nicht verwendet. Ein Server-Neustart verwirft alle Profile, Daten und Rundenvorgaben. Browserzugriff erfolgt über einen HttpOnly-/SameSite-Sitzungscookie ohne dauerhafte Laufzeit, beim Hosting zusätzlich `Secure`. Der Admin-Bericht enthält die öffentliche Teilnahme-ID, nicht den Sitzungsschlüssel. Admin-Anmeldungen verfallen nach acht Stunden oder beim Server-Neustart.
 
-Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz mit gemeinsamem persistentem Datenträger vorgesehen; pro Runde werden höchstens 500 Teilnahmen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
+Beim Verlassen der Seite (auch beim Neuladen) sendet der Browser zusätzlich ein Löschsignal. Dieses ist bei abruptem Browserabbruch oder fehlender Verbindung nicht garantiert. Verlassene Teilnahmen verfallen daher nach 30 Minuten ohne Aktivität, spätestens zwei Stunden nach ihrem Start; der Server prüft dies vor API-Aufrufen und zusätzlich jede Sekunde. Auch die Abschlussauswertung wird beim Verlassen aus dem Browserzustand entfernt. Die App unterbindet API-Caching. Die Aussage betrifft die Datenhaltung dieser Anwendung; Betriebssysteme, Browser und Hosting-Anbieter verwalten daneben ihre eigenen Betriebsdaten.
+
+Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Das Beenden oder Verlassen einer Seite löscht diese gemeinsame Teilnahme auch für weitere Tabs. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz vorgesehen. Pro Runde werden höchstens 500 laufende Teilnahmen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
 
 ## GitHub und Hosting
 
-GitHub speichert den Quellcode. Für das Node-Backend und SQLite ist zusätzlich ein Web-Service erforderlich; GitHub Pages allein führt diesen Server nicht aus.
+GitHub speichert den Quellcode. Für die gemeinsame Live-Admin-Ansicht und das Node-Backend ist zusätzlich ein Web-Service erforderlich; GitHub Pages allein führt diesen Server nicht aus.
 
 Das Repository enthält `Dockerfile`, `.dockerignore`, `render.yaml` und GitHub Actions für Syntaxprüfung und Tests. `.env`, Datenbanken und Workshop-Daten sind vom Git- und Docker-Upload ausgeschlossen.
 
-Für Render ist eine einzelne Docker-Web-Service-Instanz mit persistentem Datenträger unter `/app/data` vorbereitet. Die Vorlage wählt den kostenpflichtigen Starter-Tarif und 1 GB Datenträger. Vor dem Bereitstellen Kosten im Anbieter-Dashboard prüfen. Anleitung: [Render mit Docker](https://render.com/docs/docker), [persistente Datenträger](https://render.com/docs/disks).
+Die Render-Vorlage verwendet nun eine einzelne Docker-Web-Service-Instanz im Free-Tarif ohne Datenträger. Die Anwendung benötigt keinen dauerhaften Speicher. Neustarts oder Pausen des Hosting-Anbieters verwerfen laufende Teilnahmen; das ist bei der Workshop-Planung zu berücksichtigen. Anleitung: [Render mit Docker](https://render.com/docs/docker), [Grenzen des kostenlosen Betriebs](https://render.com/docs/free).
 
 Beim Hosting setzen:
 
 ```env
 NODE_ENV=production
 HOST=0.0.0.0
-DATABASE_PATH=/app/data/blick.sqlite
 ADMIN_PASSWORD=ein-eigenes-geheimes-passwort
 PUBLIC_ORIGIN=https://deine-tatsaechliche-shop-adresse
 ```
 
-`ADMIN_PASSWORD` muss im Produktionsbetrieb mindestens zwölf Zeichen haben; `PUBLIC_ORIGIN` muss die exakte HTTPS-Adresse ohne abschließenden Schrägstrich sein. Der Start wird ohne diese Angaben abgebrochen. Geheimnisse gehören in die Umgebungsvariablen des Hosting-Anbieters. `PORT` wird vom Anbieter gesetzt. `/healthz` dient als Healthcheck. Vor dem Workshop den vollständigen Ablauf mit zwei Geräten testen und den Umgang mit Datenaufbewahrung und Backups festlegen.
+`ADMIN_PASSWORD` muss im Produktionsbetrieb mindestens zwölf Zeichen haben; `PUBLIC_ORIGIN` muss die exakte HTTPS-Adresse ohne abschließenden Schrägstrich sein. Der Start wird ohne diese Angaben abgebrochen. Geheimnisse gehören in die Umgebungsvariablen des Hosting-Anbieters. `PORT` wird vom Anbieter gesetzt. `/healthz` dient als Healthcheck. Vor dem Workshop den vollständigen Ablauf mit zwei Geräten testen und die sofortige Löschung nach Abschluss sowie den automatischen Ablauf verlassener Sitzungen prüfen.
 
 Die Konfiguration ist vorbereitet; eine öffentliche Bereitstellung ist damit noch nicht erfolgt.
 
@@ -164,7 +165,7 @@ Die Konfiguration ist vorbereitet; eine öffentliche Bereitstellung ist damit no
 | `experiment.js` | Profilgewichtung, Anzeigenauswahl, Warenkorb, Dark Patterns und Checkout |
 | `ai.js` | OpenAI-Anbindung, strukturierte Antworten, Validierung und Abbruch veralteter Analysen |
 | `catalog.js`, `catalog-extra.js` | 90 Produkte, neun Kategorien, Preise, Größen und Zubehörzuordnungen |
-| `storage.js` | SQLite-Speicherung für Teilnahmen und Workshop-Runden |
+| `storage.js` | Ausschließlich flüchtige Maps für laufende Teilnahmen und Workshop-Runden |
 | `workshop.js` | Budget, Einzelberichte, Beobachtungen und gemeinsame Kennzahlen |
 | `auth.js` | Admin-Anmeldung mit begrenzten Anmeldeversuchen |
 | `public/app.js` | Shop, Produktseiten, Verwaltung und Checkout |
@@ -185,4 +186,4 @@ In Safari wurden zuvor Produktseiten, Anzeigen, Warenkorb und Checkout geprüft.
 
 Alle Namen, Preise und Produktangaben sind Beispieldaten. Alle 90 Produkte referenzieren unterschiedliche Bilddateien. Die 42 neuen Artikel verwenden eigene SVG-Produktillustrationen, reproduzierbar über `node scripts/generate-catalog-art.mjs`. 22 der Produktaufnahmen wurden mit dem integrierten ImageGen-Tool neu erstellt, darunter Springseil, Widerstandsbänder, Campingbecher, Plektren, Zubehör und weitere zuvor doppelt oder unpassend bebilderte Artikel. Sie liegen unter `public/images/p<Produktnummer>.jpg` und sind auf der Produktseite als KI-generiert gekennzeichnet. Die vollständigen verwendeten Prompts und Dateinamen stehen in `public/images/generated-assets.json`. Die übrigen Unsplash-Aufnahmen sind illustrative Stockfotos. Bildquellen und generierte Motive sind in `public/images/sources.json` zugeordnet. DM Sans stammt aus dem [Google-Fonts-Repository](https://github.com/google/fonts/tree/main/ofl/dmsans). Die Schriftlizenz liegt in `public/FONT-LICENSE.txt`.
 
-Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Speicherung über Neustarts und dauerhaftes Löschen. Die abschließende Browserprüfung der Workshop-Oberfläche ist noch offen; der Computer-Use-Zugriff wurde im vorherigen Durchlauf gestoppt. Ein öffentlicher Hosting- und Lasttest steht ebenfalls aus.
+Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Datenverlust bei Neustart, einmalige Abschlussauswertung, sofortige Löschung und fehlende Datenbankdateien. In Safari wurde der Sitzungsablauf mit Produktaufruf, Warenkorb, Abschlussauswertung und anschließendem Verwerfen geprüft. Eine vollständige Prüfung sämtlicher Admin- und Mobilansichten steht noch aus. Ein öffentlicher Hosting- und Lasttest steht ebenfalls aus.

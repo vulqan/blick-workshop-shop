@@ -3,6 +3,8 @@ let categories = [];
 let collections = [];
 let state;
 let ownReport = null;
+let finalReport = null;
+let reportRequest = 0;
 let adminStatus = null;
 let adminOverview = null;
 let adminDetail = null;
@@ -373,7 +375,8 @@ function render() {
   clearInterval(carouselTimer);
   exposureObserver?.disconnect();
   updateCounts();
-  if (view !== 'admin' && !state.participant) view = 'join';
+  if (view !== 'admin' && finalReport) view = 'report';
+  else if (view !== 'admin' && !state.participant) { ownReport = null; view = 'join'; }
   if (view !== 'admin' && state.participant?.completedAt) view = 'report';
   participationBanner();
   document.querySelectorAll('.nav-button').forEach(button => button.classList.toggle('active', button.dataset.view === view || (view === 'category' && button.dataset.view === 'categories')));
@@ -392,7 +395,7 @@ function navigate(next) {
   view = next;
   visitSerial += 1; exposureKeys.clear();
   if (next === 'admin') void loadAdmin();
-  if (next === 'report') { ownReport = null; void loadReport(); }
+  if (next === 'report' && !finalReport) { ownReport = null; void loadReport(); }
   const routes = { admin: '/admin', shop: '/', categories: '/kategorien', checkout: '/checkout', receipt: '/bestellung', report: '/auswertung', join: '/teilnehmen' };
   if (next === 'shop') category = 'Alle';
   history.pushState({}, '', routes[next] || `/#${next}`);
@@ -503,14 +506,6 @@ async function handleButton(button) {
   if (button.id === 'reset-session' && confirm('Alle Aktionen, Einstellungen, Favoriten und den Warenkorb dieser Sitzung zurücksetzen?')) {
     if (await mutate('reset', {})) toast('Eine neue Demonstration kann beginnen.');
   }
-  if (button.id === 'export-events') {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(await api('report'), null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'blick-sitzung.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
   if (button.id === 'start-private') await mutate('settings', { tracking: false });
   if (button.id === 'checkout-next') { checkoutStep += 1; render(); }
   if (button.id === 'checkout-back') { checkoutStep -= 1; render(); }
@@ -579,7 +574,7 @@ window.addEventListener('popstate', async () => {
   }
 });
 window.addEventListener('focus', async () => {
-  if (!state || checkoutBusy || document.activeElement?.matches('input, select, textarea')) return;
+  if (!state || finalReport || checkoutBusy || document.activeElement?.matches('input, select, textarea')) return;
   try { state = await api('state'); if (view === 'admin') await loadAdmin(); else if (view === 'report' || state.participant?.completedAt) await loadReport(); render(); } catch (error) { toast(error.message); }
 });
 setInterval(updateDynamicSignals, 1000);
@@ -624,7 +619,7 @@ function participationBanner() {
 }
 function joinPage() {
   const round = state.workshop;
-  main.innerHTML = `<section class="page participation-page"><div class="page-title"><div><h1>Dein Einkaufsexperiment</h1><p>${escapeHtml(round?.name || 'Workshop')} · Alle Produkte und Käufe sind fiktiv.</p></div></div>${!round?.open ? '<div class="panel"><h2>Die Teilnahme ist geschlossen.</h2><p>Die Workshop-Leitung kann die Runde wieder öffnen oder eine neue starten.</p><button class="secondary" id="reload-participation">Erneut prüfen</button></div>' : `<div class="join-layout"><form id="join-form" class="panel workshop-form"><h2>Mitmachen</h2><label>Dein Spitzname<input name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"></label><p class="subtle">Bitte verwende keinen vollständigen Namen. Gleiche Spitznamen bleiben über unterschiedliche Teilnahme-IDs getrennt.</p><label>Dein fiktives Budget in Euro<input name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required></label><p>${round.budgetMode === 'hard' ? 'Festes Limit: Du kannst insgesamt nicht mehr als dein Budget bestellen.' : 'Orientierungsbudget: Überschreiten ist möglich und wird in der Auswertung sichtbar.'}${round.ownBudget ? '' : ' Das Budget wird von der Workshop-Leitung vorgegeben.'}</p><label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und angezeigte Werbung für mein Profil erfassen.</span></label><label class="check-label"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise rechts bzw. unten gelesen und möchte am fiktiven Experiment teilnehmen.</span></label><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Teilnahme starten →</button></form><div class="participation-notice"><h2>Was deine Klicks zeigen</h2><p>Der Shop erfasst bei aktiviertem Tracking Produktaufrufe, Favoriten, Warenkorbaktionen und sichtbare Anzeigen. Daraus entsteht eine unsichere Vermutung über Produktinteressen.</p><p>Deine Teilnahme wird auf dem Workshop-Server gespeichert und bleibt nach einem Neustart erhalten. Du und die angemeldete Workshop-Leitung können deine Auswertung einsehen. Andere Teilnehmende sehen dein Profil nicht.</p><p>Countdowns, niedrige Lagerbestände und Live-Aktivitäten sind simuliert. Ein Zusatzartikel kann automatisch im Warenkorb landen. Alle Verkaufstricks lassen sich in den Einstellungen ausschalten.</p><p>Du kannst Tracking jederzeit ausschalten oder deine gesamte Teilnahme löschen. Auf gemeinsam genutzten Geräten bitte am Ende „Nächste Person“ wählen.</p><p class="subtle">Die Auswertung arbeitet derzeit lokal mit Punkten. Eine externe KI wird später eingerichtet. Es werden aktuell keine Aktionen an OpenAI gesendet.</p></div></div>`}</section>`;
+  main.innerHTML = `<section class="page participation-page"><div class="page-title"><div><h1>Dein Einkaufsexperiment</h1><p>${escapeHtml(round?.name || 'Workshop')} · Alle Produkte und Käufe sind fiktiv.</p></div></div>${!round?.open ? '<div class="panel"><h2>Die Teilnahme ist geschlossen.</h2><p>Die Workshop-Leitung kann die Runde wieder öffnen oder eine neue starten.</p><button class="secondary" id="reload-participation">Erneut prüfen</button></div>' : `<div class="join-layout"><form id="join-form" class="panel workshop-form"><h2>Mitmachen</h2><label>Dein Spitzname<input name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"></label><p class="subtle">Bitte verwende keinen vollständigen Namen. Gleiche Spitznamen bleiben über unterschiedliche Teilnahme-IDs getrennt.</p><label>Dein fiktives Budget in Euro<input name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required></label><p>${round.budgetMode === 'hard' ? 'Festes Limit: Du kannst insgesamt nicht mehr als dein Budget bestellen.' : 'Orientierungsbudget: Überschreiten ist möglich und wird in der Auswertung sichtbar.'}${round.ownBudget ? '' : ' Das Budget wird von der Workshop-Leitung vorgegeben.'}</p><label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und angezeigte Werbung für mein Profil erfassen.</span></label><label class="check-label"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise zur Teilnahme gelesen und möchte am fiktiven Experiment teilnehmen.</span></label><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Teilnahme starten →</button></form><div class="participation-notice"><h2>Was deine Klicks zeigen</h2><p>Der Shop erfasst bei aktiviertem Tracking Produktaufrufe, Favoriten, Warenkorbaktionen und sichtbare Anzeigen. Daraus entsteht eine unsichere Vermutung über Produktinteressen.</p><p>Deine Trackingdaten liegen nur während der laufenden Teilnahme im Arbeitsspeicher des Workshop-Servers. Es gibt keine Datenbank und kein dauerhaftes Profil. Beim Abschluss erhältst du deine Auswertung; die Teilnahme wird dabei auf dem Server gelöscht. Die Workshop-Leitung sieht nur laufende Teilnahmen.</p><p>Countdowns, niedrige Lagerbestände und Live-Aktivitäten sind simuliert. Ein Zusatzartikel kann automatisch im Warenkorb landen. Alle Verkaufstricks lassen sich in den Einstellungen ausschalten.</p><p>Du kannst Tracking jederzeit ausschalten oder deine Teilnahme löschen. Die Abschlussauswertung bleibt nur in diesem offenen Tab sichtbar. Beim Schließen, Neuladen oder über „Auswertung schließen“ wird sie verworfen. Verlassene Teilnahmen werden nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden gelöscht.</p><p class="subtle">Die Auswertung arbeitet derzeit lokal mit Punkten. Eine externe KI wird später eingerichtet. Es werden aktuell keine Aktionen an OpenAI gesendet.</p></div></div>`}</section>`;
 }
 function reportMarkup(report, adminView = false) {
   const participant = report.participant;
@@ -640,15 +635,20 @@ function reportMarkup(report, adminView = false) {
   <details class="panel"><summary>Erfasste Aktionen ansehen (${report.actions})</summary><div class="event-list">${[...report.events].reverse().map(event => `<div class="event"><div>${escapeHtml(event.productName)}<small>${labels[event.type]} · ${escapeHtml(event.category)}</small></div><span>${new Date(event.at).toLocaleTimeString('de-DE')}</span></div>`).join('') || '<p>Keine Produktaktionen erfasst.</p>'}</div></details></div>`;
 }
 async function loadReport() {
-  try { ownReport = await api('report'); if (view === 'report') render(); }
+  if (finalReport) return;
+  const request = ++reportRequest;
+  try { const report = await api('report'); if (request !== reportRequest || finalReport) return; ownReport = report; if (view === 'report') render(); }
   catch (error) { toast(error.message); }
 }
 function reportPage() {
-  if (!ownReport || ownReport.participant.id !== state.participant.id) {
+  const report = finalReport || ownReport;
+  if (!report) {
     main.innerHTML = '<section class="page"><h1>Deine Auswertung</h1><p role="status">Wird geladen …</p></section>'; return;
   }
-  main.innerHTML = `<section class="page report-page"><div class="page-title"><div><h1>Deine Auswertung</h1><p>${escapeHtml(state.participant.alias)} · ${escapeHtml(state.participant.roundName)} · ${state.participant.id.slice(0, 8)}</p><p class="subtle">${state.participant.completedAt ? 'Teilnahme abgeschlossen' : 'Zwischenstand deiner laufenden Teilnahme'}</p></div><button class="secondary" id="refresh-report">Aktualisieren</button></div>${reportMarkup(ownReport)}<div class="actions">${state.participant.completedAt ? '<button class="primary" id="leave-participation">Nächste Person →</button>' : '<button class="primary" data-view="shop">Weiter stöbern →</button><button class="secondary" id="finish-participation">Teilnahme beenden</button>'}<button class="secondary danger" id="delete-participation">Meine gesamte Teilnahme löschen</button><button class="text-button" id="export-report">Auswertung herunterladen</button></div></section>`;
+  const participant = report.participant;
+  main.innerHTML = `<section class="page report-page"><div class="page-title"><div><h1>Deine Auswertung</h1><p>${escapeHtml(participant.alias)} · ${escapeHtml(participant.roundName)}</p><p class="subtle">${finalReport ? 'Die Teilnahme ist auf dem Server gelöscht. Diese Auswertung existiert nur noch in diesem offenen Tab und wird beim Schließen oder Neuladen verworfen.' : 'Zwischenstand deiner laufenden Teilnahme'}</p></div>${finalReport ? '' : '<button class="secondary" id="refresh-report">Aktualisieren</button>'}</div>${reportMarkup(report)}<div class="actions">${finalReport ? '<button class="primary" id="close-final-report">Auswertung schließen & verwerfen →</button>' : '<button class="primary" data-view="shop">Weiter stöbern →</button><button class="secondary" id="finish-participation">Teilnahme beenden</button><button class="secondary danger" id="delete-participation">Meine gesamte Teilnahme löschen</button>'}</div></section>`;
 }
+
 async function loadAdmin(roundId = adminRoundId, participantId = adminSelectedId) {
   const request = ++adminRequest;
   try {
@@ -662,26 +662,21 @@ async function loadAdmin(roundId = adminRoundId, participantId = adminSelectedId
     adminStatus = status; adminOverview = data; adminDetail = detail;
     adminRoundId = data?.round.id || null; adminSelectedId = detail?.participant.id || null;
     if (view === 'admin') render();
-  } catch (error) { if (request === adminRequest) { adminDetail = null; adminSelectedId = null; toast(error.message); } }
+  } catch (error) { if (request === adminRequest) { adminDetail = null; adminSelectedId = null; adminOverview = null; toast(error.message); if (view === 'admin') { main.innerHTML = '<section class="page"><h1>Live-Auswertung nicht verfügbar</h1><p>Die Teilnahme wurde möglicherweise beendet oder gelöscht.</p><button class="secondary" id="refresh-admin">Aktualisieren</button></section>'; } } }
 }
 function admin() {
   if (!adminStatus) { main.innerHTML = '<section class="page"><h1>Workshop-Verwaltung</h1><p role="status">Wird geladen …</p></section>'; return; }
   if (!adminStatus.authenticated) {
-    main.innerHTML = `<section class="page admin-page"><div class="page-title"><div><h1>Workshop-Verwaltung</h1><p>Einzelprofile und gemeinsame Auswertung.</p></div></div><form id="admin-login" class="panel workshop-form login-form"><h2>Als Admin anmelden</h2>${adminStatus.configured ? '<label>Admin-Passwort<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Anmelden →</button>' : '<p>Die Verwaltung ist gesperrt. Hinterlege zuerst ADMIN_PASSWORD in der Server-Konfiguration und starte den Server neu.</p>'}</form></section>`; return;
+    main.innerHTML = `<section class="page admin-page"><div class="page-title"><div><h1>Workshop-Verwaltung</h1><p>Laufende Teilnahmen und gemeinsame Live-Auswertung. Abgeschlossene Teilnahmen werden nicht aufbewahrt.</p></div></div><form id="admin-login" class="panel workshop-form login-form"><h2>Als Admin anmelden</h2>${adminStatus.configured ? '<label>Admin-Passwort<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Anmelden →</button>' : '<p>Die Verwaltung ist gesperrt. Hinterlege zuerst ADMIN_PASSWORD in der Server-Konfiguration und starte den Server neu.</p>'}</form></section>`; return;
   }
   if (!adminOverview) return;
   const { round, rounds, summary, participants } = adminOverview;
-  main.innerHTML = `<section class="page admin-page" data-ui><div class="page-title"><div><h1>Workshop-Verwaltung</h1><p>${participants.length} Teilnahmen · ${summary.completed} abgeschlossen · ${escapeHtml(round.name)}</p></div><div class="actions"><button class="secondary" id="refresh-admin">Aktualisieren</button><button class="text-button" id="admin-logout">Abmelden</button></div></div><div class="admin-toolbar"><label>Workshop-Runde<select id="admin-round">${rounds.map(item => `<option value="${item.id}" ${round.id === item.id ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></label><button class="secondary" id="round-open" data-round-open="${!round.open}">${round.open ? 'Teilnahme schließen' : 'Teilnahme öffnen'}</button><a href="/teilnehmen" class="text-button">Teilnahme-Seite ↗</a></div>
-  ${adminDetail ? `<section class="admin-profile-detail"><div class="section-head"><div><h2>${escapeHtml(adminDetail.participant.alias)} · ${adminDetail.participant.id.slice(0, 8)}</h2><p>${adminDetail.participant.completedAt ? 'Abgeschlossen' : 'Laufende Teilnahme'}</p></div><button class="secondary" id="close-admin-profile">Zur Übersicht</button></div>${!adminDetail.participant.completedAt ? `<details class="panel"><summary>Schalter dieser Person ändern</summary><p class="subtle">Wirkt nur auf diese Teilnahme. Die Person sieht die Änderung beim nächsten Seitenaufruf.</p>${settingLabels.map(([key, label, description]) => `<div class="setting"><div><strong>${label}</strong><p>${description}</p></div><button class="switch" role="switch" aria-label="${label} für diese Person" aria-checked="${adminDetail.settings[key]}" data-admin-setting="${key}"></button></div>`).join('')}</details>` : ''}${reportMarkup(adminDetail, true)}<button class="secondary danger" data-delete-participant="${adminDetail.participant.id}">Diese Teilnahme löschen</button></section>` : `<div class="report-metrics"><div><span>Ausgaben insgesamt</span><strong>${euro(summary.spent / 100)}</strong></div><div><span>Ausgaben pro Teilnahme</span><strong>${euro(summary.averageSpent / 100)}</strong></div><div><span>Über Budget</span><strong>${summary.overspent} von ${summary.participants}</strong></div><div><span>Anzeigen angeklickt / gesehen</span><strong>${summary.adClicks} / ${summary.adViews}</strong></div></div><section class="panel"><h2>Teilnahmen einzeln ansehen</h2>${participants.length ? `<div class="participant-list">${participants.map(item => `<div class="participant-row"><div><button class="text-button" data-inspect-participant="${item.id}">${escapeHtml(item.alias)} ↗</button><small>${item.id.slice(0, 8)} · ${item.completedAt ? 'Abgeschlossen' : 'Läuft'} · ${item.actions} Aktionen</small></div><div><strong>${euro(item.spent / 100)}</strong><small>${item.overspent ? `${euro(item.overspent / 100)} über Budget` : `Budget ${euro(item.budget / 100)}`}</small></div><span>${escapeHtml(item.topCategory || 'Noch keine Vermutung')}</span><button class="text-button danger" data-delete-participant="${item.id}" aria-label="Teilnahme ${escapeHtml(item.alias)} löschen">Löschen</button></div>`).join('')}</div>` : '<p>Noch keine Teilnahmen. Öffne die Teilnahme-Seite auf einem zweiten Gerät oder in einem anderen Browserprofil.</p>'}</section>
-  <div class="report-columns"><section class="panel"><h2>Kategorien im Vergleich</h2><p>Geöffnete Produktseiten · alle Teilnahmen dieser Runde.</p>${summary.categories.map(item => `<div class="report-interest"><div><span>${item.category}</span><span>${item.views} Aufrufe</span></div><div class="bar"><span style="width:${summary.categories[0]?.views ? item.views / summary.categories[0].views * 100 : 0}%"></span></div></div>`).join('')}</section><section class="panel"><h2>Automatische Zusatzartikel</h2><dl class="report-facts"><div><dt>Automatisch ergänzt</dt><dd>${summary.autoAdded}</dd></div><div><dt>Aus Warenkorb entfernt</dt><dd>${summary.autoRemoved}</dd></div><div><dt>Automatische Artikel bestellt</dt><dd>${euro(summary.automaticTotal / 100)}</dd></div></dl><h3>Vergleich der Einstellungen</h3>${summary.groups.map(group => `<p>Personalisierung ${group.personalization ? 'an' : 'aus'} · Dark Patterns ${group.techniques ? 'an' : 'aus'}: ${group.participants} Teilnahmen, ${euro(group.spent / 100)} bestellt, ${group.overspent} über Budget.</p>`).join('') || '<p>Noch keine Daten.</p>'}<p class="subtle">${summary.note}</p><p>KI-Zusammenfassung: für die spätere API-Einrichtung vorbereitet. Diese Übersicht berechnet ausschließlich beobachtete Zahlen.</p></section></div>`}
+  main.innerHTML = `<section class="page admin-page" data-ui><div class="page-title"><div><h1>Workshop-Verwaltung</h1><p>${participants.length} laufende Teilnahmen · ${escapeHtml(round.name)}</p></div><div class="actions"><button class="secondary" id="refresh-admin">Aktualisieren</button><button class="text-button" id="admin-logout">Abmelden</button></div></div><div class="admin-toolbar"><label>Workshop-Runde<select id="admin-round">${rounds.map(item => `<option value="${item.id}" ${round.id === item.id ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></label><button class="secondary" id="round-open" data-round-open="${!round.open}">${round.open ? 'Teilnahme schließen' : 'Teilnahme öffnen'}</button><a href="/teilnehmen" class="text-button">Teilnahme-Seite ↗</a></div>
+  ${adminDetail ? `<section class="admin-profile-detail"><div class="section-head"><div><h2>${escapeHtml(adminDetail.participant.alias)} · ${adminDetail.participant.id.slice(0, 8)}</h2><p>${adminDetail.participant.completedAt ? 'Abgeschlossen' : 'Laufende Teilnahme'}</p></div><button class="secondary" id="close-admin-profile">Zur Übersicht</button></div>${!adminDetail.participant.completedAt ? `<details class="panel"><summary>Schalter dieser Person ändern</summary><p class="subtle">Wirkt nur auf diese Teilnahme. Die Person sieht die Änderung beim nächsten Seitenaufruf.</p>${settingLabels.map(([key, label, description]) => `<div class="setting"><div><strong>${label}</strong><p>${description}</p></div><button class="switch" role="switch" aria-label="${label} für diese Person" aria-checked="${adminDetail.settings[key]}" data-admin-setting="${key}"></button></div>`).join('')}</details>` : ''}${reportMarkup(adminDetail, true)}<button class="secondary danger" data-delete-participant="${adminDetail.participant.id}">Diese Teilnahme löschen</button></section>` : `<div class="report-metrics"><div><span>Ausgaben insgesamt</span><strong>${euro(summary.spent / 100)}</strong></div><div><span>Ausgaben pro Teilnahme</span><strong>${euro(summary.averageSpent / 100)}</strong></div><div><span>Über Budget</span><strong>${summary.overspent} von ${summary.participants}</strong></div><div><span>Anzeigen angeklickt / gesehen</span><strong>${summary.adClicks} / ${summary.adViews}</strong></div></div><section class="panel"><h2>Laufende Teilnahmen ansehen</h2>${participants.length ? `<div class="participant-list">${participants.map(item => `<div class="participant-row"><div><button class="text-button" data-inspect-participant="${item.id}">${escapeHtml(item.alias)} ↗</button><small>${item.id.slice(0, 8)} · ${item.completedAt ? 'Abgeschlossen' : 'Läuft'} · ${item.actions} Aktionen</small></div><div><strong>${euro(item.spent / 100)}</strong><small>${item.overspent ? `${euro(item.overspent / 100)} über Budget` : `Budget ${euro(item.budget / 100)}`}</small></div><span>${escapeHtml(item.topCategory || 'Noch keine Vermutung')}</span><button class="text-button danger" data-delete-participant="${item.id}" aria-label="Teilnahme ${escapeHtml(item.alias)} löschen">Löschen</button></div>`).join('')}</div>` : '<p>Noch keine Teilnahmen. Öffne die Teilnahme-Seite auf einem zweiten Gerät oder in einem anderen Browserprofil.</p>'}</section>
+  <div class="report-columns"><section class="panel"><h2>Kategorien im Vergleich</h2><p>Geöffnete Produktseiten · aktuell laufende Teilnahmen dieser Runde.</p>${summary.categories.map(item => `<div class="report-interest"><div><span>${item.category}</span><span>${item.views} Aufrufe</span></div><div class="bar"><span style="width:${summary.categories[0]?.views ? item.views / summary.categories[0].views * 100 : 0}%"></span></div></div>`).join('')}</section><section class="panel"><h2>Automatische Zusatzartikel</h2><dl class="report-facts"><div><dt>Automatisch ergänzt</dt><dd>${summary.autoAdded}</dd></div><div><dt>Aus Warenkorb entfernt</dt><dd>${summary.autoRemoved}</dd></div><div><dt>Automatische Artikel bestellt</dt><dd>${euro(summary.automaticTotal / 100)}</dd></div></dl><h3>Vergleich der Einstellungen</h3>${summary.groups.map(group => `<p>Personalisierung ${group.personalization ? 'an' : 'aus'} · Dark Patterns ${group.techniques ? 'an' : 'aus'}: ${group.participants} Teilnahmen, ${euro(group.spent / 100)} bestellt, ${group.overspent} über Budget.</p>`).join('') || '<p>Noch keine Daten.</p>'}<p class="subtle">${summary.note}</p><p>KI-Zusammenfassung: für die spätere API-Einrichtung vorbereitet. Diese Live-Übersicht berechnet ausschließlich beobachtete Zahlen laufender Teilnahmen. Nach deren Abschluss entfallen ihre Werte.</p></section></div>`}
   <details class="panel"><summary>Vorgaben für neue Teilnahmen</summary><p>Änderungen wirken nur auf neu gestartete Teilnahmen dieser Runde.</p>${settingLabels.map(([key, label, description]) => `<div class="setting"><div><strong>${label}</strong><p>${description}</p></div><button class="switch" role="switch" aria-label="${label} als Vorgabe" aria-checked="${round.settings[key]}" data-round-setting="${key}"></button></div>`).join('')}</details>
-  <details class="panel"><summary>Neue Workshop-Runde anlegen</summary><form id="round-form" class="workshop-form"><label>Name der Runde<input name="name" required maxlength="80" placeholder="Workshop am Vormittag"></label><label>Budget in Euro<input name="budget" type="number" value="100" min="1" max="10000" step="0.01" required></label><label>Budget-Regel<select name="budgetMode"><option value="soft">Orientierung · Überschreiten erlaubt</option><option value="hard">Festes Limit im Checkout</option></select></label><label class="check-label"><input type="checkbox" name="ownBudget" checked><span>Teilnehmende dürfen ihr Startbudget selbst wählen</span></label><p class="subtle">Die neue Runde wird zur aktiven Teilnahme-Runde. Bestehende Teilnahmen und Auswertungen bleiben ihrer ursprünglichen Runde zugeordnet.</p><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Runde erstellen →</button></form></details>
+  <details class="panel"><summary>Neue Workshop-Runde anlegen</summary><form id="round-form" class="workshop-form"><label>Name der Runde<input name="name" required maxlength="80" placeholder="Workshop am Vormittag"></label><label>Budget in Euro<input name="budget" type="number" value="100" min="1" max="10000" step="0.01" required></label><label>Budget-Regel<select name="budgetMode"><option value="soft">Orientierung · Überschreiten erlaubt</option><option value="hard">Festes Limit im Checkout</option></select></label><label class="check-label"><input type="checkbox" name="ownBudget" checked><span>Teilnehmende dürfen ihr Startbudget selbst wählen</span></label><p class="subtle">Die neue Runde wird zur aktiven Teilnahme-Runde. Laufende Teilnahmen bleiben ihrer ursprünglichen Runde zugeordnet. Sämtliche Runden und Daten gehen beim Server-Neustart verloren.</p><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Runde erstellen →</button></form></details>
   <details class="panel danger-zone"><summary>Daten dieser Runde löschen</summary><form id="delete-round-form" class="workshop-form"><p>Entfernt alle Teilnahmen samt Klickdaten, Bestellungen und Auswertungen aus „${escapeHtml(round.name)}“. Die Teilnahme wird geschlossen. Dies lässt sich in der Anwendung nicht rückgängig machen.</p><label>Rundennamen zur Bestätigung eingeben<input name="confirmation" required autocomplete="off"></label><p class="form-error" role="alert" hidden></p><button class="secondary danger" type="submit">Alle Teilnahmen dieser Runde löschen</button></form></details></section>`;
-}
-function downloadJson(value, filename) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function adminAction(path, body) {
   try { await api(`admin/${path}`, body); await loadAdmin(adminRoundId, adminSelectedId); }
@@ -713,20 +708,26 @@ document.addEventListener('submit', async event => {
 });
 async function handleWorkshopButton(button) {
   if (button.id === 'finish-participation') {
-    if (!confirm('Teilnahme beenden? Danach bleiben deine Auswertung und Rückmeldung verfügbar; der Durchlauf kann nicht weiter verändert werden.')) return true;
+    if (!confirm('Teilnahme beenden und die Trackingdaten auf dem Server löschen? Die Auswertung bleibt danach nur in diesem offenen Tab sichtbar.')) return true;
     await queue;
-    if (await mutate('participation/finish', {}, false)) { navigate('report'); await loadReport(); }
+    try {
+      exposureObserver?.disconnect();
+      const result = await api('participation/finish', {});
+      reportRequest += 1; finalReport = result.report; ownReport = null; state = result.state;
+      adminOverview = null; adminDetail = null; adminSelectedId = null; exposureKeys.clear();
+      navigate('report');
+    } catch (error) { toast(error.message); }
     return true;
   }
   if (button.id === 'delete-participation') {
     if (confirm('Deine gesamte Teilnahme einschließlich Klickdaten, Bestellungen und Auswertung endgültig löschen?')) {
-      if (await mutate('participation/delete', {}, false)) { ownReport = null; navigate('join'); }
+      const freshState = await mutate('participation/delete', {}, false);
+      if (freshState) { clearBrowserData(); state = freshState; navigate('join'); }
     } return true;
   }
-  if (button.id === 'leave-participation') { if (await mutate('participation/leave', {}, false)) { ownReport = null; navigate('join'); } return true; }
-  if (button.dataset.feedback) { if (await mutate('participation/feedback', { value: button.dataset.feedback }, false)) await loadReport(); return true; }
+  if (button.id === 'close-final-report') { clearBrowserData(); state = await api('state'); navigate('join'); return true; }
+  if (button.dataset.feedback) { const report = finalReport || ownReport; if (report) { report.participant.feedback = button.dataset.feedback; render(); } return true; }
   if (button.id === 'refresh-report') { await loadReport(); return true; }
-  if (button.id === 'export-report') { downloadJson(ownReport, 'blick-auswertung.json'); return true; }
   if (button.id === 'reload-participation') { state = await api('state'); render(); return true; }
   if (button.id === 'refresh-admin') { await loadAdmin(); return true; }
   if (button.id === 'admin-logout') { await api('admin/logout', {}); adminSelectedId = null; adminOverview = null; await loadAdmin(); return true; }
@@ -766,3 +767,26 @@ function observeShopSignals() {
 }
 
 init();
+
+function clearBrowserData() {
+  reportRequest += 1; adminRequest += 1;
+  finalReport = null; ownReport = null; state = null;
+  adminOverview = null; adminDetail = null; adminSelectedId = null;
+  exposureObserver?.disconnect(); exposureKeys.clear();
+  for (const id of Object.keys(selectedVariants)) delete selectedVariants[id];
+  query = ''; category = 'Alle'; sort = 'default'; selectedProductId = null; shoeSizeSystem = 'EU';
+  checkoutStep = 1; checkoutRequestId = crypto.randomUUID(); payment = 'Demo-Karte';
+  clearTimeout(toastTimer); document.querySelector('#toast').textContent = '';
+  main.replaceChildren(); document.querySelector('#participation-banner').replaceChildren();
+}
+window.addEventListener('pagehide', () => {
+  if (state?.participant) navigator.sendBeacon('/api/participation/delete', new Blob(['{}'], { type: 'application/json' }));
+  clearBrowserData();
+});
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+let adminRefreshing = false;
+setInterval(async () => {
+  if (view !== 'admin' || document.hidden || adminRefreshing || document.activeElement?.closest('form')) return;
+  adminRefreshing = true;
+  try { await loadAdmin(); } finally { adminRefreshing = false; }
+}, 5000);

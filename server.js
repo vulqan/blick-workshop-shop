@@ -19,7 +19,7 @@ const sessions = new Map(store.sessions().map(session => [session.id, session]))
 const auth = adminAuth(process.env.ADMIN_PASSWORD);
 onAnalysisChange(session => store.save(session));
 const cookieValue = (req, key) => new RegExp(`(?:^|;\\s*)${key}=([a-f0-9-]+)`).exec(req.headers.cookie || '')?.[1];
-const cookie = (name, value, seconds) => `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${seconds}${production ? '; Secure' : ''}`;
+const cookie = (name, value, seconds) => `${name}=${value}; HttpOnly; SameSite=Strict; Path=/${seconds === undefined ? '' : `; Max-Age=${seconds}`}${production ? '; Secure' : ''}`;
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 async function readBody(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) fail('JSON-Anfrage erwartet.', 415);
@@ -37,6 +37,7 @@ function roundPublic(round) {
 }
 function ownState(session) { return { ...state(session), budget: budgetStatus(session), workshop: roundPublic(store.activeRound()), participant: session.participant || null }; }
 function removeParticipation(session) { cancelAnalysis(session); store.delete(session.participant.id); sessions.delete(session.id); }
+function expireParticipations() { for (const session of store.expired()) removeParticipation(session); }
 function roundSessions(id) { return [...sessions.values()].filter(session => session.participant?.roundId === id); }
 function adminData(roundId) {
   const round = store.round(roundId) || store.activeRound();
@@ -55,6 +56,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/healthz') return json(res, 200, { ok: true });
     if (url.pathname.startsWith('/api/')) {
+      expireParticipations();
       const origin = publicOrigin || `http://${req.headers.host}`;
       if (req.headers.origin && req.headers.origin !== origin) return json(res, 403, { error: 'Diese Anfrage stammt von einer anderen Website.' });
       if (url.pathname.startsWith('/api/admin/')) {
@@ -112,7 +114,7 @@ const server = http.createServer(async (req, res) => {
       const sessionId = cookieValue(req, 'blick_session');
       let session = sessions.get(sessionId) || createSession();
       // Read-only anonymous requests do not allocate or persist sessions.
-      res.setHeader('Set-Cookie', cookie('blick_session', session.id, 7 * 24 * 60 * 60));
+      res.setHeader('Set-Cookie', cookie('blick_session', session.id));
       session.touchedAt = Date.now();
       if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, ownState(session));
       if (req.method === 'GET' && url.pathname === '/api/report') return json(res, 200, session.participant ? personalReport(session) : null);
@@ -123,26 +125,21 @@ const server = http.createServer(async (req, res) => {
         if (roundSessions(store.activeRound().id).length >= 500) fail('Diese Runde hat ihr Teilnahmelimit erreicht.', 409);
         session = joinRound(store.activeRound(), body);
         store.insert(session); sessions.set(session.id, session);
-        res.setHeader('Set-Cookie', cookie('blick_session', session.id, 7 * 24 * 60 * 60));
+        res.setHeader('Set-Cookie', cookie('blick_session', session.id));
         return json(res, 200, ownState(session));
       }
       if (!session.participant) fail('Bitte starte zuerst eine Teilnahme.', 401);
       if (url.pathname === '/api/participation/delete' || url.pathname === '/api/reset') {
         removeParticipation(session);
-        session = createSession(); res.setHeader('Set-Cookie', cookie('blick_session', session.id, 7 * 24 * 60 * 60));
+        session = createSession(); res.setHeader('Set-Cookie', cookie('blick_session', session.id));
         return json(res, 200, ownState(session));
-      }
-      if (url.pathname === '/api/participation/leave') {
-        if (!session.participant.completedAt) fail('Beende zuerst deine Teilnahme.', 409);
-        session = createSession(); res.setHeader('Set-Cookie', cookie('blick_session', session.id, 7 * 24 * 60 * 60));
-        return json(res, 200, ownState(session));
-      }
-      if (url.pathname === '/api/participation/feedback') {
-        if (!['yes', 'partly', 'no'].includes(body.value)) fail('Ungültige Rückmeldung.');
-        session.participant.feedback = body.value; store.save(session); return json(res, 200, ownState(session));
       }
       if (url.pathname === '/api/participation/finish') {
-        session.participant.completedAt ||= new Date().toISOString(); const analysis = session.analysis; cancelAnalysis(session); session.analysis = analysis; store.save(session); return json(res, 200, ownState(session));
+        session.participant.completedAt = new Date().toISOString();
+        const report = personalReport(session);
+        removeParticipation(session);
+        res.setHeader('Set-Cookie', cookie('blick_session', '', 0));
+        return json(res, 200, { report, state: ownState(createSession()) });
       }
       if (session.participant.completedAt) fail('Deine Teilnahme ist abgeschlossen. Du kannst deine Auswertung ansehen.', 409);
       const product = products.find(item => item.id === body.productId);
@@ -211,7 +208,7 @@ const server = http.createServer(async (req, res) => {
     json(res, error.code === 'ENOENT' ? 404 : error.status || 500, { error: error.code === 'ENOENT' ? 'Datei nicht gefunden.' : error.status ? error.message : 'Die Anfrage konnte nicht verarbeitet werden.' });
   }
 });
-setInterval(() => { auth.clean(); }, 60000).unref();
+setInterval(() => { auth.clean(); expireParticipations(); }, 1000).unref();
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1');
 server.on('error', error => { console.error(error.code === 'EADDRINUSE' ? `Port ${port} ist bereits belegt. Starte mit PORT=3001 npm start.` : `Server konnte nicht starten (${error.code}).`); process.exitCode = 1; });
