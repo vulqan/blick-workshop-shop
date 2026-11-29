@@ -5,7 +5,7 @@ import { persuasionSummary, reflectionSignals } from '../signals.js';
 import { separateCartItems, visibleRecommendations } from '../public/shop-layout.js';
 import { createSession } from '../experiment.js';
 import { recordTelemetry, personalReport } from '../workshop.js';
-import { recommendationInput, schemaFor, validateAnalysis } from '../ai.js';
+import { buildLocalAnalysis } from '../ai.js';
 
 const at = seconds => new Date(1700000000000 + seconds * 1000).toISOString();
 test('Reaktionen brauchen einen tatsächlich vorherigen Kontakt zum selben Produkt innerhalb von fünf Minuten', () => {
@@ -35,21 +35,13 @@ test('Hinweise und Pattern-Abschaltungen sind keine Interessenpunkte und stoppen
   recordTelemetry(session, { id: randomUUID(), type: 'pattern_disable', productId: 'p13', pattern: 'scarcity' });
   assert.equal(persuasionSummary(session).patterns.scarcity.disabled, 0);
 });
-test('KI bekommt nur gezählte Werbesignale und erlaubt Fragen zu tatsächlich vorhandenen Signalen', () => {
+test('Lokale Reflexionsfragen beziehen sich ausschließlich auf vorhandene Werbesignale', () => {
   const session = createSession();
   session.participant = { alias: 'Privater Name', budget: 10000 };
   session.telemetry = [{ id: randomUUID(), type: 'auto_add', productId: 'p14', at: at(1) }, { id: randomUUID(), type: 'auto_remove', productId: 'p14', at: at(2) }];
-  const input = recommendationInput(session);
-  assert.equal(input.persuasion.automaticItems.added, 1);
-  assert.equal(input.persuasion.automaticItems.removed, 1);
-  assert(!JSON.stringify(input).includes('Privater Name'));
-  assert(!JSON.stringify(input).includes(session.telemetry[0].id));
-  assert(!JSON.stringify(input).includes(at(1)));
-  assert.deepEqual(schemaFor(session).properties.reflectionQuestions.items.properties.signal.enum, ['sneak']);
-  const output = { summary: 'Noch keine Produktaktionen.', uncertainty: 'Die Gründe sind unbekannt.', evidenceProductIds: [], recommendations: ['p1','p2','p3','p4'].map(productId=>({productId,reason:'Eine Entdeckung.'})), ad:{productId:'p1',headline:'Entdecken',body:'Ein neuer Fund.',persuasiveHeadline:'Dein Fund',persuasiveBody:'Entdecke den Shop.'}, reflectionQuestions:[{signal:'countdown',question:'Hast du wegen des Timers gekauft?'}] };
-  assert.throws(()=>validateAnalysis(output,session),error=>error.validationReason==='reflection');
-  output.reflectionQuestions=[{signal:'sneak',question:'Was ist dir beim Zusatzartikel aufgefallen?'}];
-  assert.equal(validateAnalysis(output,session).reflectionQuestions.length,1);
+  const analysis = buildLocalAnalysis(session);
+  assert.deepEqual(analysis.reflectionQuestions.map(item => item.signal), ['sneak']);
+  assert.equal(analysis.mode, 'local');
   assert.equal(personalReport({ ...session, favorites: [], orders: [] }).persuasion.automaticItems.removed, 1);
 });
 test('Empfehlungen werden begrenzt, dedupliziert und wiederholen keine sichtbaren Angebote', () => {

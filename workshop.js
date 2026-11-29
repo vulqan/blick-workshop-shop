@@ -1,6 +1,6 @@
 import { missionFor } from './missions.js';
 import { persuasionSummary } from './signals.js';
-import { aiConfigured } from './ai.js';
+import { buildLocalAnalysis } from './local-analysis.js';
 import { randomUUID } from 'node:crypto';
 import { products, categories } from './catalog.js';
 import { createSession, profile, cartTotals, patternFor } from './experiment.js';
@@ -22,8 +22,8 @@ export function joinRound(round, body, assignedMission) {
   if (body.interests !== undefined && (!Array.isArray(body.interests) || body.interests.length > categories.length || body.interests.some(category => !categories.includes(category)))) throw failure('Ungültige Interessen.');
   if (body.goal !== undefined && !['self', 'gift', 'explore'].includes(body.goal)) throw failure('Ungültiges Einkaufsziel.');
   session.preferences = { interests: [...new Set(body.interests || [])], goal: body.goal || 'explore' };
-  session.aiConsent = body.aiConsent === true;
-  session.settings = { ...session.settings, ...round.settings, ai: aiConfigured && session.aiConsent };
+  session.aiConsent = false;
+  session.settings = { ...session.settings, ...round.settings, ai: false };
   if (body.tracking === false) session.settings.tracking = false;
   session.participant = { id: randomUUID(), alias: body.alias.trim(), roundId: round.id, roundName: round.name, joinedAt: new Date().toISOString(), completedAt: null, budget, budgetMode: round.budgetMode, feedback: null, mission: { ...(assignedMission || missionFor(round.id, session.id)) } };
   session.telemetry = [];
@@ -64,7 +64,7 @@ export function personalReport(session) {
     adViews: count('ad_view'), adClicks: count('ad_click'), autoAdded: count('auto_add'), autoRemoved: count('auto_remove'),
     patterns: Object.fromEntries(['countdown', 'scarcity', 'activity'].map(pattern => [pattern, observations.filter(event => event.type === 'pattern_view' && event.pattern === pattern).length])),
     categoryViews: Object.fromEntries(categories.map(category => [category, views.filter(event => event.category === category).length])),
-    events: session.events, observations, analysis: session.analysis, aiError: session.aiError, preferences: session.preferences,
+    events: session.events, observations, analysis: buildLocalAnalysis(session), aiError: null, preferences: session.preferences,
     explanation: interests[0]?.score ? `Die meisten Aktionspunkte entfallen auf ${interests[0].category}. Das ist eine Vermutung über Produktinteressen, keine Aussage über deine Persönlichkeit.` : 'Bisher liegen keine Produktaktionen für eine Interessenvermutung vor.',
     uncertainty: 'Klicks können Neugier, Geschenke oder Zufall bedeuten. Die Zahlen zeigen beobachtete Aktionen und belegen keine Wirkung von Werbung oder Verkaufstricks.'
   };

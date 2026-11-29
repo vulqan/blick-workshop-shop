@@ -1,3 +1,4 @@
+import { buildLocalAnalysis, localProfile } from './local-analysis.js';
 import { priceFor, syncPriceVersion } from './pricing.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import { products, categories, weights, companionFor } from './catalog.js';
@@ -36,47 +37,20 @@ export function recordEvent(session, type, product) {
   session.events.push({ id: randomUUID(), type, productId: product.id, productName: product.name, category: product.category, at: new Date().toISOString() });
   scheduleAnalysis(session);
 }
-export function profile(session) {
-  const scores = Object.fromEntries(categories.map(category => [category, 0]));
-  for (const event of session.events) scores[event.category] += weights[event.type];
-  const total = Object.values(scores).reduce((sum, value) => sum + value, 0);
-  return categories.map(category => ({ category, score: scores[category], share: total ? Math.round(scores[category] / total * 100) : 0, excluded: session.excluded.includes(category) })).sort((a, b) => b.score - a.score);
-}
+export function profile(session) { return localProfile(session); }
 export function state(session) {
   const now = Date.now();
   session.patternAssignments ||= assignPatterns();
   session.disabledProductPatterns ||= [];
   const pricing = syncPriceVersion(session, now);
   const interests = profile(session);
-  const leading = interests.find(item => item.score > 0 && !item.excluded);
-  const analysis = session.settings.personalization && session.settings.ai && !session.uninterested && session.analysis?.recommendations.every(item => !session.excluded.includes(products.find(product => product.id === item.productId)?.category)) ? session.analysis : null;
-  const personalized = Boolean(session.settings.personalization && (leading || analysis) && !session.uninterested);
-  const general = [products[0], products[4], products[8], products[20]];
-  let recommended = general;
-  let reasons = {};
-  if (personalized && leading) {
-    const viewed = new Set(session.events.map(event => event.productId));
-    recommended = products.filter(product => product.category === leading.category)
-      .sort((a, b) => Number(viewed.has(a.id)) - Number(viewed.has(b.id))).slice(0, 4);
-    reasons = Object.fromEntries(recommended.map(product => [product.id, `Deine Aktionen in ${leading.category} haben ${leading.score} Punkte gesammelt.`]));
-  }
-  if (analysis) {
-    recommended = analysis.recommendations.map(item => products.find(product => product.id === item.productId));
-    reasons = Object.fromEntries(analysis.recommendations.map(item => [item.productId, item.reason]));
-  }
-  const advertised = analysis ? products.find(product => product.id === analysis.ad.productId) : recommended[0];
-  const ad = {
-    productId: advertised.id,
-    headline: `${advertised.name} entdecken`,
-    body: `${advertised.subtitle} entdecken.`,
-    persuasiveHeadline: personalized ? `${advertised.name} passt zu deinen Interessen.` : 'Dein nächster Lieblingsfund wartet.',
-    persuasiveBody: personalized ? `Du hast dir Produkte aus ${leading?.category || 'verschiedenen Kategorien'} angesehen. Entdecke deinen nächsten Fund.` : 'Entdecke etwas Neues für deinen Alltag.',
-    ...(analysis?.ad || {}),
-    source: analysis ? 'KI-generiert' : personalized ? 'Regelbasiert personalisiert' : 'Allgemeine Anzeige'
-  };
+  const analysis = buildLocalAnalysis(session);
+  const recommended = analysis.recommendations.map(item => products.find(product => product.id === item.productId));
   return {
-    ...session, pricing, profile: interests, recommended, recommendationReasons: reasons, personalized, ad,
-    ai: aiStatus(session), analysisMode: analysis ? `KI · ${analysis.model}` : 'Lokale Punkteauswertung', weights,
+    ...session, settings: { ...session.settings, ai: false }, aiConsent: false, pricing, profile: interests, recommended,
+    recommendationReasons: Object.fromEntries(analysis.recommendations.map(item => [item.productId, item.reason])),
+    personalized: analysis.personalized, ad: analysis.ad, analysis,
+    ai: aiStatus(session), analysisMode: 'Lokal berechnet', weights,
     activePatterns: Object.fromEntries(products.map(product => [product.id, patternFor(session, product.id)])),
     cartItems: cartItems(session, now), totals: cartTotals(session, now), related: Object.fromEntries(products.map(product => [product.id, companionFor(product.id)?.id]))
   };
@@ -197,7 +171,8 @@ export function setProductPattern(session, productId, enabled) {
 }
 export function updateSettings(session, body) {
   const analysisChanged = ['ai', 'personalization'].some(key => typeof body[key] === 'boolean' && body[key] !== session.settings[key]);
-  for (const key of Object.keys(session.settings)) if (typeof body[key] === 'boolean') session.settings[key] = body[key];
+  for (const key of Object.keys(session.settings)) if (key !== 'ai' && typeof body[key] === 'boolean') session.settings[key] = body[key];
+  session.settings.ai = false;
   if (!session.settings.techniques || !session.settings.sneak) clearAutomaticItems(session);
   syncPriceVersion(session);
   if (analysisChanged) scheduleAnalysis(session);
@@ -205,6 +180,8 @@ export function updateSettings(session, body) {
 export function deleteProfile(session) {
   cancelAnalysis(session);
   session.events = [];
+  session.profileHasBeenCleared = true;
+  session.profileOrdersOffset = (session.orders || (session.lastOrder ? [session.lastOrder] : [])).length;
   session.preferences = { interests: [], goal: 'explore' };
   session.settings.ai = false; session.aiConsent = false;
   session.excluded = [];

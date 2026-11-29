@@ -1,3 +1,4 @@
+import { contentStatus, prepareCatalogContent } from './ad-content.js';
 import { missionFor } from './missions.js';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -45,7 +46,7 @@ function adminData(roundId) {
   const participants = roundSessions(round.id);
   const reports = [...participants.map(personalReport), ...store.completedReports(round.id)];
   return {
-    rounds: store.rounds(), round, summary: aggregateReports(participants, store.completedReports(round.id)),
+    rounds: store.rounds(), round, content: { ...contentStatus(), hasParticipationData: Boolean(sessions.size || store.completed.size) }, summary: aggregateReports(participants, store.completedReports(round.id)),
     participants: reports.map(report => { return { ...report.participant, actions: report.actions, spent: report.budget.spent, overspent: report.budget.overspent, topCategory: report.profile[0]?.score ? report.profile[0].category : null, adViews: report.adViews, adClicks: report.adClicks }; })
   };
 }
@@ -81,6 +82,9 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') fail('Endpunkt nicht gefunden.', 404);
         const body = await readBody(req);
         switch (url.pathname) {
+          case '/api/admin/content/prepare':
+            if (sessions.size || store.completed.size) fail('Beende und lösche zuerst alle Teilnahmen. Vorbereitet werden nur Katalogtexte, niemals Sitzungsdaten.', 409);
+            await prepareCatalogContent(); break;
           case '/api/admin/logout': auth.logout(adminToken); res.setHeader('Set-Cookie', cookie('blick_admin', '', 0)); return json(res, 200, { authenticated: false });
           case '/api/admin/round/create': store.createRound(roundOptions(body)); break;
           case '/api/admin/round/update': {
@@ -134,6 +138,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, ownState(session));
       }
       if (url.pathname === '/api/participation/join') {
+        if (contentStatus().preparing) fail('Werbetexte werden vor dem Workshop vorbereitet. Bitte gleich erneut starten.', 409);
         if (session.participant) fail('Beende oder lösche zuerst deine aktuelle Teilnahme.', 409);
         if (roundSessions(store.activeRound().id).length + store.completedReports(store.activeRound().id).length >= 500) fail('Diese Runde hat ihr Teilnahmelimit erreicht.', 409);
         session = joinRound(store.activeRound(), body, missionFor(store.activeRound().id, session.id));
@@ -197,11 +202,8 @@ const server = http.createServer(async (req, res) => {
           break;
         case '/api/settings': {
           const settings = { ...body };
-          if (settings.ai === true && !session.aiConsent) {
-            if (body.aiConsent !== true) fail('Bitte stimme der Übermittlung an OpenAI zuerst zu.');
-            session.aiConsent = true;
-          }
-          if (settings.ai === false) session.aiConsent = false;
+          if (settings.ai === true) fail('Persönliche Auswertung läuft ausschließlich lokal. Externe Sitzungsanalyse ist deaktiviert.', 409);
+          delete settings.ai;
           updateSettings(session, settings); break;
         }
         case '/api/ai/refresh': scheduleAnalysis(session, true); break;

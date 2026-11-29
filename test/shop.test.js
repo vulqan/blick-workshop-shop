@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { products, categories, collections, companionFor } from '../catalog.js';
 import { createSession, state, recordEvent, changeCart, updateSettings, deleteProfile, checkout, setProductPattern, patternFor, patternTypes, assignPatterns } from '../experiment.js';
-import { generateAnalysis, validateAnalysis, interactionSummary, schemaFor } from '../ai.js';
 
 function controlledSession() {
   const session = createSession();
@@ -18,15 +17,6 @@ function observedSession() {
   recordEvent(session, 'detail', controller);
   return session;
 }
-function modelOutput() {
-  return {
-    summary: 'Gaming könnte ein Interesse sein.', uncertainty: 'Ein Klick kann auch Neugier bedeuten.',
-    evidenceProductIds: ['p13'], reflectionQuestions: [],
-    recommendations: ['p14', 'p15', 'p16', 'p31'].map(productId => ({ productId, reason: 'Ergänzt das angesehene Gaming-Zubehör.' })),
-    ad: { productId: 'p14', headline: 'Key Play entdecken', body: 'Eine Tastatur für dein Setup.', persuasiveHeadline: 'Dein Setup wartet.', persuasiveBody: 'Entdecke eine passende Ergänzung.' }
-  };
-}
-
 test('Katalog behält Produkt-IDs und enthält 90 Produkte in 9 Kategorien', () => {
   assert.equal(products.length, 90);
   assert.equal(categories.length, 9);
@@ -82,7 +72,7 @@ test('Tracking aus stoppt Profilereignisse bei weiterhin funktionierendem Warenk
   assert.equal(session.cart.p13, 1);
   updateSettings(session, { personalization: false });
   assert.equal(state(session).personalized, false);
-  assert.equal(state(session).ad.source, 'Allgemeine Anzeige');
+  assert(state(session).ad.source.includes('lokal ausgewählt'));
 });
 test('Korrekturen und Profil-Löschen entfernen personalisierte Empfehlungen', () => {
   const session = observedSession();
@@ -111,40 +101,9 @@ test('Checkout verhindert unbemerkt geänderte Summen und doppelte Bestellungen'
   assert.equal(session.lastOrder.id, orderId);
   assert.deepEqual(session.cart, cart);
 });
-test('KI-Anfrage sendet aggregierte Aktionen und liefert validierte Empfehlungen', async () => {
-  const session = observedSession();
-  let request;
-  const fetcher = async (url, options) => {
-    assert.equal(url, 'https://api.openai.com/v1/responses');
-    request = JSON.parse(options.body);
-    return { ok: true, json: async () => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify(modelOutput()) }] }] }) };
-  };
-  const result = await generateAnalysis(session, new AbortController().signal, fetcher);
-  assert.equal(result.recommendations.length, 4);
-  assert.equal(request.store, false);
-  assert.equal(request.text.format.strict, true);
-  const payload = JSON.parse(request.input);
-  assert.equal(payload.interactions.length, 2);
-  assert.equal(request.input.includes(session.id), false);
-  assert.equal(request.input.includes('touchedAt'), false);
-  assert.equal(request.input.includes('lastOrder'), false);
-  recordEvent(session, 'click', controller);
-  assert.equal(interactionSummary(session).find(item => item.action === 'click').count, 2);
-});
-test('KI-Ausgaben mit erfundenen Belegen, duplizierten oder ausgeschlossenen Empfehlungen werden verworfen', () => {
-  const session = observedSession();
-  const invented = modelOutput();
-  invented.evidenceProductIds = ['p1'];
-  assert.throws(() => validateAnalysis(invented, session));
-  const duplicate = modelOutput();
-  duplicate.recommendations[1].productId = duplicate.recommendations[0].productId;
-  assert.throws(() => validateAnalysis(duplicate, session));
-  session.excluded = ['Gaming'];
-  assert.throws(() => validateAnalysis(modelOutput(), session));
-});
-test('Provider-Ausfälle erzeugen kontrollierte Fehler', async () => {
-  await assert.rejects(generateAnalysis(observedSession(), undefined, async () => ({ ok: false, status: 429 })), /rate_limit/);
-});
+
+
+
 
 test('Jedes Produkt erhält genau ein zufällig zugeordnetes Pattern, gleichmäßig verteilt', () => {
   const assignments = assignPatterns();
@@ -185,29 +144,4 @@ test('Einzelnes Produkt lässt sich ohne Neuverteilung abschalten und entfernt n
   assert.deepEqual(session.patternAssignments, assigned);
   setProductPattern(session, controller.id, true);
   assert.equal(patternFor(session, controller.id), 'sneak');
-});
-
-test('Modell-Schema erzwingt dieselben Textgrenzen und tatsächlichen Produktbelege wie die Prüfung', () => {
-  const session = observedSession(); session.excluded = ['Beauty'];
-  const schema = schemaFor(session);
-  assert.equal(schema.properties.summary.maxLength, 800);
-  assert.equal(schema.properties.uncertainty.maxLength, 500);
-  assert.equal(schema.properties.recommendations.items.properties.reason.maxLength, 350);
-  assert.equal(schema.properties.ad.properties.headline.maxLength, 120);
-  assert.equal(schema.properties.ad.properties.body.maxLength, 350);
-  assert.deepEqual(schema.properties.evidenceProductIds.items.enum, ['p13']);
-  assert.equal(schema.properties.evidenceProductIds.maxItems, 1);
-  assert(!schema.properties.recommendations.items.properties.productId.enum.includes('p17'));
-  assert(!schema.properties.ad.properties.productId.enum.includes('p17'));
-  const coldStart = createSession();
-  assert.equal(schemaFor(coldStart).properties.evidenceProductIds.maxItems, 0);
-});
-test('Eine zu lange Antwort erzeugt einen eindeutigen Fehlercode ohne Preisgabe von Modellinhalten', () => {
-  const output = modelOutput(); output.summary = 'x'.repeat(801);
-  assert.throws(() => validateAnalysis(output, observedSession()), error => error.message === 'invalid_output' && error.validationReason === 'profile_text');
-});
-test('Wiederholte Vorschläge werden dedupliziert, vier belegte Vorschläge bleiben nutzbar', () => {
-  const output = modelOutput(); output.recommendations.push({ ...output.recommendations[0] });
-  const validated = validateAnalysis(output, observedSession());
-  assert.equal(validated.recommendations.length, 4);
 });

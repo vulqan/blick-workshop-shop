@@ -107,7 +107,7 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert.equal((await request('b', 'state')).value.events.length, 0);
     assert.equal((await request('a', 'event', { productId: 'p13', type: 'detail' }, { Origin: 'https://unrelated.example' })).status, 403);
     assert.equal((await request('a', 'observe', { id: randomUUID(), productId: 'p13', type: 'auto_add' })).status, 400);
-    const forged = await request('a', 'settings', { ai: true }); assert.equal(forged.status, 400);
+    const forged = await request('a', 'settings', { ai: true }); assert.equal(forged.status, 409);
     assert.equal((await request('a', 'state')).value.settings.ai, false);
   });
   await t.test('Automatische Ergänzungen können gemeinsam entfernt werden, eigene Artikel bleiben erhalten', async () => {

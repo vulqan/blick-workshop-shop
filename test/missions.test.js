@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { missions, missionFor } from '../missions.js';
 import { joinRound, personalReport } from '../workshop.js';
 import { WorkshopStore } from '../storage.js';
-import { recommendationInput, schemaFor } from '../ai.js';
+import { recommendationInput, buildLocalAnalysis } from '../ai.js';
 
 test('Missionen bleiben für denselben anonymen Start und dieselbe Runde stabil', () => {
   const seed = randomUUID(), round = randomUUID();
@@ -25,7 +25,7 @@ test('Die angezeigte Mission wird übernommen, ein mitgeschickter Missionswunsch
   const input = recommendationInput(session);
   assert.deepEqual(input.assignedMission, { title: preview.title, task: preview.task });
   assert.deepEqual(input.statedInterests, []);
-  assert.equal(schemaFor(session).properties.evidenceProductIds.maxItems, 0);
+  assert.deepEqual(buildLocalAnalysis(session).evidenceProductIds, []);
   assert(!JSON.stringify(input).includes('Aufgabenfuchs'));
 });
 test('Mission bleibt im flüchtigen Abschlussbericht und verschwindet beim Löschen der Runde', () => {
