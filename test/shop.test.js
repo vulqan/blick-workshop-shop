@@ -8,6 +8,7 @@ import { generateAnalysis, validateAnalysis, interactionSummary } from '../ai.js
 function controlledSession() {
   const session = createSession();
   session.patternAssignments.p13 = 'sneak';
+  session.settings.countdown = false;
   return session;
 }
 const controller = products.find(product => product.id === 'p13');

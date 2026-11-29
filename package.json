@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --env-file-if-exists=.env --watch server.js",
-    "check": "node --check server.js && node --check experiment.js && node --check ai.js && node --check auth.js && node --check storage.js && node --check workshop.js && node --check public/app.js && node --check catalog.js && node --check catalog-extra.js",
+    "check": "node --check server.js && node --check experiment.js && node --check pricing.js && node --check ai.js && node --check auth.js && node --check storage.js && node --check workshop.js && node --check public/app.js && node --check catalog.js && node --check catalog-extra.js",
     "test": "node --test"
   },
   "engines": {

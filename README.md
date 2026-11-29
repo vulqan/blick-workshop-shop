@@ -87,7 +87,7 @@ Die Typen lassen sich in den Einstellungen oder im Backend abschalten. Ein deakt
 
 | Verkaufstrick | Verhalten in der Demo |
 | --- | --- |
-| Countdown | Ein fünfminütiges Angebot läuft für die Sitzung ab. Seitenwechsel und Neuladen starten den Countdown nicht neu. Bei null erscheint „Angebotszeit abgelaufen“. |
+| Countdown | Fünf Minuten lang 20 % Demo-Rabatt mit Originalpreis, Angebotspreis und Prozentangabe. Preis gilt auch im Warenkorb, Budget und Checkout. Bei Ablauf oder deaktiviertem Pattern gilt wieder der reguläre Preis; eine veraltete Checkout-Übersicht wird zurückgewiesen. Seitenwechsel und Neuladen setzen die Zeit nicht zurück. |
 | Geringe Lagerbestände | Produktabhängige, künstlich niedrige Stückzahlen vermitteln Knappheit. |
 | Live-Aktivitäten | Wechselnde Besucherzahlen, Kauf- und Warenkorbmeldungen vermitteln soziale Bestätigung. Alle Meldungen sind simuliert. |
 | Sneak into Basket | Bei einem Produkt mit dieser Zuordnung wird beim bewussten Hinzufügen ein passender Zusatzartikel automatisch ergänzt, zum Beispiel Headset zum Controller oder Plektren zur Gitarre. |
@@ -132,9 +132,9 @@ Anzeigenkontakte zählen bei mindestens 50 % Sichtbarkeit pro Seitenaufruf und A
 
 Es gibt keine Datenbank und keine Dateispeicherung für Teilnahmen. `storage.js` verwaltet ausschließlich JavaScript-Maps im Arbeitsspeicher. `DATABASE_PATH` wird nicht verwendet. Ein Server-Neustart verwirft alle Profile, Daten und Rundenvorgaben. Browserzugriff erfolgt über einen HttpOnly-/SameSite-Sitzungscookie ohne dauerhafte Laufzeit, beim Hosting zusätzlich `Secure`. Der Admin-Bericht enthält die öffentliche Teilnahme-ID, nicht den Sitzungsschlüssel. Admin-Anmeldungen verfallen nach acht Stunden oder beim Server-Neustart.
 
-Beim Verlassen der Seite (auch beim Neuladen) sendet der Browser zusätzlich ein Löschsignal. Dieses ist bei abruptem Browserabbruch oder fehlender Verbindung nicht garantiert. Verlassene Teilnahmen verfallen daher nach 30 Minuten ohne Aktivität, spätestens zwei Stunden nach ihrem Start; der Server prüft dies vor API-Aufrufen und zusätzlich jede Sekunde. Auch die Abschlussauswertung wird beim Verlassen aus dem Browserzustand entfernt. Die App unterbindet API-Caching. Die Aussage betrifft die Datenhaltung dieser Anwendung; Betriebssysteme, Browser und Hosting-Anbieter verwalten daneben ihre eigenen Betriebsdaten.
+Logo- und Footer-Links navigieren innerhalb der App. Neuladen und vollständige Navigation löschen keine laufende Teilnahme; der Session-Cookie stellt sie wieder her. Es werden keine Profildaten im Browser gespeichert. Eine ausdrückliche Löschung entfernt die Teilnahme sofort. Verlassene laufende Teilnahmen verfallen nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden; der Server prüft dies vor API-Aufrufen und jede Sekunde. Die ausführliche Abschlussauswertung wird beim Verlassen aus dem Tab entfernt; die Admin-Zusammenfassung bleibt bis zum Rundenende im RAM.
 
-Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Das Beenden oder Verlassen einer Seite löscht diese gemeinsame Teilnahme auch für weitere Tabs. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz vorgesehen. Pro Runde werden höchstens 500 laufende und abgeschlossene Teilnahmen zusammen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
+Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Explizites Beenden oder Löschen gilt für die gemeinsame Teilnahme aller Tabs. Das reine Schließen oder Neuladen eines Tabs löscht sie nicht. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz vorgesehen. Pro Runde werden höchstens 500 laufende und abgeschlossene Teilnahmen zusammen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
 
 ## GitHub und Hosting
 
@@ -189,3 +189,7 @@ Alle Namen, Preise und Produktangaben sind Beispieldaten. Alle 90 Produkte refer
 Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Datenverlust bei Neustart, einmalige Abschlussauswertung, Löschung von Rohdaten beim Abschluss, flüchtige Admin-Berichte, Löschung am Rundenende und fehlende Datenbankdateien. In Safari wurde der Sitzungsablauf mit Produktaufruf, Warenkorb, Abschlussauswertung und anschließendem Verwerfen geprüft. Eine vollständige Prüfung sämtlicher Admin- und Mobilansichten steht noch aus. Der Ablauf wurde auf Render mit einer fiktiven KI-Teilnahme geprüft; ein Lasttest mit einer ganzen Workshop-Gruppe steht aus.
 
 Die 42 ergänzten Produktbilder wurden einzeln generiert, visuell auf Motiv und Zuordnung geprüft und als JPEG mit 1.000 × 1.000 Pixeln eingebunden. Es sind keine SVG-Platzhalter mehr im aktiven Produktkatalog.
+
+Der Einstieg erscheint als dreistufiger Dialog über dem echten Shop: Spitzname → Budget (Interessen freiwillig aufklappbar) → Hinweise und getrennte Zustimmungen für Tracking/KI. Formularwerte bleiben beim Zurückwechseln erhalten. Der Hintergrund ist unscharf und während des Einstiegs nicht bedienbar.
+
+Der Navigationsfix wurde im Browser mit identischer Teilnahme-ID, 150-Euro-Budget, gefülltem Warenkorb und erhaltenen Interessenpunkten nach Logo-Klick und Neuladen geprüft. Der Einstiegsdialog wurde bei 390 Pixeln ohne horizontalen Überlauf geprüft. Die 43 automatisierten Tests umfassen zusätzlich Rabatt-Rundung, Warenkorb/Budget/Bestellpreise, Ablauf des Angebots und die Ablehnung veralteter Checkout-Preise.

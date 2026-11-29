@@ -5,6 +5,8 @@ let state;
 let ownReport = null;
 let finalReport = null;
 let finishing = false;
+let offerRefreshPending = false;
+let lastOfferRefresh = 0;
 let reportRequest = 0;
 let adminStatus = null;
 let adminOverview = null;
@@ -79,8 +81,14 @@ function updateCounts() {
   document.querySelector('#favorite-count').textContent = state.favorites.length;
   document.querySelector('#cart-count').textContent = Object.values(state.cart).reduce((sum, count) => sum + count, 0);
 }
+function productPricing(product) {
+  const pricing = state.pricing?.[product.id];
+  if (!pricing || (pricing.discountPercent && Date.now() >= state.offerEndsAt)) return { price: Math.round(product.price * 100), originalPrice: Math.round(product.price * 100), discountPercent: 0 };
+  return pricing;
+}
 function priceMarkup(product, large = false) {
-  return `<span class="${large ? 'detail-price' : 'price'}"><span>${euro(product.price)}</span></span>`;
+  const { price, originalPrice, discountPercent } = productPricing(product);
+  return `<span class="${large ? 'detail-price' : 'price'} ${discountPercent ? 'sale-price' : ''}" data-price-product="${product.id}" data-price-large="${large}">${discountPercent ? `<del aria-label="Originalpreis">${euro(originalPrice / 100)}</del>` : ''}<span>${euro(price / 100)}</span>${discountPercent ? `<small class="discount-label">−${discountPercent} %</small>` : ''}</span>`;
 }
 function productCard(product, reason = '') {
   const favorite = state.favorites.includes(product.id);
@@ -110,7 +118,7 @@ function advertisement() {
   const body = ad.body;
   return `<aside class="ad image-ad" data-observe-product="${product.id}" data-ad-placement="banner" aria-label="Simulierte Werbung">
     <a href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}" class="ad-image"><img src="${product.image}" alt="${product.subtitle}"></a>
-    <div class="ad-copy"><span class="ad-label">Anzeige · ${escapeHtml(ad.source)}</span><h2>${escapeHtml(headline)}</h2><p>${escapeHtml(body)}</p><a class="primary" href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}">Angebot ansehen ↗</a></div>
+    <div class="ad-copy"><span class="ad-label">Anzeige · ${escapeHtml(ad.source)}</span><h2>${escapeHtml(headline)}</h2><p>${escapeHtml(body)}</p><div class="ad-price">${priceMarkup(product, true)}</div><a class="primary" href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}">Angebot ansehen ↗</a></div>
     <button class="text-button ad-why" data-view="profile">Warum sehe ich das?</button>
   </aside>`;
 }
@@ -126,7 +134,7 @@ function heroCarousel() {
   const slides = carouselProducts();
   carouselIndex %= slides.length;
   return `<section class="hero-carousel" aria-label="Produkte entdecken" aria-roledescription="Karussell">
-    <div class="carousel-viewport"><div class="carousel-track">${slides.map((product, index) => `<a class="carousel-slide" href="/produkt/${product.id}" data-open="${product.id}" ${state.settings.ads ? `data-ad-click="${product.id}" data-observe-product="${product.id}" data-ad-placement="carousel"` : ''} aria-label="${product.name} ansehen" aria-hidden="${index !== carouselIndex}" ${index === carouselIndex ? '' : 'inert'}><img src="${product.image}" alt="${product.subtitle}" width="700" height="550" draggable="false"><div class="carousel-caption"><div><span>${state.settings.ads ? 'Anzeige · ' + (state.personalized ? 'Für dich ausgewählt' : 'Entdecke BLICK') : 'Aus unserem Sortiment'}</span><strong>${product.name}</strong></div><span>${euro(product.price)} ↗</span></div></a>`).join('')}</div></div>
+    <div class="carousel-viewport"><div class="carousel-track">${slides.map((product, index) => `<a class="carousel-slide" href="/produkt/${product.id}" data-open="${product.id}" ${state.settings.ads ? `data-ad-click="${product.id}" data-observe-product="${product.id}" data-ad-placement="carousel"` : ''} aria-label="${product.name} ansehen" aria-hidden="${index !== carouselIndex}" ${index === carouselIndex ? '' : 'inert'}><img src="${product.image}" alt="${product.subtitle}" width="700" height="550" draggable="false"><div class="carousel-caption"><div><span>${state.settings.ads ? 'Anzeige · ' + (state.personalized ? 'Für dich ausgewählt' : 'Entdecke BLICK') : 'Aus unserem Sortiment'}</span><strong>${product.name}</strong></div><span>${priceMarkup(product)} ↗</span></div></a>`).join('')}</div></div>
     ${slides.length > 1 ? `<div class="carousel-controls"><button type="button" class="carousel-arrow" data-slide="-1" aria-label="Vorheriges Produkt">←</button><div class="carousel-dots">${slides.map((product, index) => `<button type="button" data-slide-index="${index}" aria-label="${product.name} anzeigen" ${index === carouselIndex ? 'aria-current="true"' : ''}></button>`).join('')}</div><button type="button" class="carousel-pause" id="carousel-pause" aria-label="${carouselPaused ? 'Automatischen Wechsel starten' : 'Automatischen Wechsel pausieren'}">${carouselPaused ? 'Abspielen' : 'Pause'}</button><button type="button" class="carousel-arrow" data-slide="1" aria-label="Nächstes Produkt">→</button></div>` : ''}
   </section>`;
 }
@@ -215,8 +223,8 @@ function openCategory(name) {
 }
 function renderCatalog() {
   const list = products.filter(product => (category === 'Alle' || product.category === category) && `${product.name} ${product.subtitle} ${product.category}`.toLocaleLowerCase('de').includes(query.toLocaleLowerCase('de')));
-  if (sort === 'low') list.sort((a, b) => a.price - b.price);
-  if (sort === 'high') list.sort((a, b) => b.price - a.price);
+  if (sort === 'low') list.sort((a, b) => productPricing(a).price - productPricing(b).price);
+  if (sort === 'high') list.sort((a, b) => productPricing(b).price - productPricing(a).price);
   if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'de'));
   document.querySelector('#result-count').textContent = category === 'Alle' ? `${list.length} Produkte in ${categories.length} Kategorien.` : `${list.length} Produkte in ${category}.`;
   document.querySelector('#catalog').innerHTML = list.length ? cards(list) : '<div class="empty"><h3>Kein Treffer gefunden.</h3><p class="subtle">Versuche einen anderen Suchbegriff oder eine andere Kategorie.</p></div>';
@@ -224,7 +232,7 @@ function renderCatalog() {
 function patterns(product) {
   const active = state.activePatterns[product.id];
   const markup = {
-    countdown: '<div class="urgency"><span>Dein Angebot läuft ab in</span><strong data-countdown></strong></div>',
+    countdown: `<div class="urgency"><span>${productPricing(product).discountPercent ? '20 % Demo-Rabatt · Angebot endet in' : 'Angebot beendet · regulärer Preis'}</span><strong data-countdown></strong></div>`,
     scarcity: `<p class="scarcity">Nur noch ${product.stock} Stück verfügbar · schnell zugreifen!</p>`,
     activity: `<p class="live-activity" data-live="${product.id}"></p>`
   }[active];
@@ -337,7 +345,7 @@ function cartRows() {
     const sizeName = item.variantLabel ? ` · ${item.variantLabel}` : '';
     return `<div class="cart-row">
       <a href="/produkt/${product.id}" data-open="${product.id}" data-variant="${item.variantId || ''}"><img src="${product.image}" alt="${product.subtitle}"></a>
-      <div><a class="product-name" href="/produkt/${product.id}" data-open="${product.id}" data-variant="${item.variantId || ''}">${product.name}</a><p class="subtle">${euro(product.price)} / Stück</p>
+      <div><a class="product-name" href="/produkt/${product.id}" data-open="${product.id}" data-variant="${item.variantId || ''}">${product.name}</a><p class="subtle">${priceMarkup(product)} / Stück</p>
       ${item.variantDescription ? `<p class="cart-size-note">${item.variantDescription}</p>` : ''}
       ${item.needsSize ? '<p class="size-error">Größe fehlt · bitte auswählen</p>' : ''}
       ${product.variants.length > 1 || item.needsSize ? `<label class="cart-size-label">Größe <select data-cart-variant="${item.lineId}" aria-label="Größe für ${product.name}${sizeName}">${item.needsSize ? '<option value="" selected disabled>Bitte wählen</option>' : ''}${product.variants.map(variant => `<option value="${variant.id}" ${variant.id === item.variantId ? 'selected' : ''}>${variant.label}</option>`).join('')}</select></label>` : ''}
@@ -348,7 +356,7 @@ function cartRows() {
   }).join('');
 }
 function totalsMarkup() {
-  return `<dl class="totals"><div><dt>Zwischensumme</dt><dd>${euro(state.totals.subtotal / 100)}</dd></div><div><dt>Demo-Versand</dt><dd>Kostenlos</dd></div><div class="total-line"><dt>Gesamt</dt><dd>${euro(state.totals.total / 100)}</dd></div></dl>`;
+  return `<dl class="totals"><div><dt>Zwischensumme</dt><dd>${euro(state.totals.subtotal / 100)}</dd></div>${state.totals.savings ? `<div class="discount-total"><dt>Enthaltener Demo-Rabatt</dt><dd>−${euro(state.totals.savings / 100)}</dd></div>` : ''}<div><dt>Demo-Versand</dt><dd>Kostenlos</dd></div><div class="total-line"><dt>Gesamt</dt><dd>${euro(state.totals.total / 100)}</dd></div></dl>`;
 }
 function cart() {
   const hasItems = Object.keys(state.cart).length > 0;
@@ -378,6 +386,7 @@ function render() {
   updateCounts();
   if (view !== 'admin' && finalReport) view = 'report';
   else if (view !== 'admin' && !state.participant) { ownReport = null; view = 'join'; }
+  if (view === 'join' && state.participant) view = 'shop';
   if (view !== 'admin' && state.participant?.completedAt) view = 'report';
   participationBanner();
   document.querySelectorAll('.nav-button').forEach(button => button.classList.toggle('active', button.dataset.view === view || (view === 'category' && button.dataset.view === 'categories')));
@@ -385,6 +394,7 @@ function render() {
   document.title = view === 'product' && product ? `${product.name} — BLICK` : view === 'category' ? `${category || 'Kategorie'} — BLICK` : view === 'categories' ? 'Kategorien — BLICK' : 'BLICK — Finde dein nächstes Ding.';
   const pages = { shop, categories: categoryOverview, category: categoryPage, settings, profile, admin, favorites, cart, product: productPage, checkout: checkoutPage, receipt, join: joinPage, report: reportPage };
   (pages[view] || shop)();
+  syncOnboarding();
   updateDynamicSignals();
   observeShopSignals();
 }
@@ -445,6 +455,16 @@ function refreshPersonalization() {
 function updateDynamicSignals() {
   if (!state) return;
   const remaining = Math.max(0, Math.ceil((state.offerEndsAt - Date.now()) / 1000));
+  if (!remaining && state.participant && !finishing && !finalReport && !offerRefreshPending && Date.now() - lastOfferRefresh > 5000 && Object.values(state.pricing || {}).some(item => item.discountPercent)) {
+    offerRefreshPending = true; lastOfferRefresh = Date.now();
+    const participantId = state.participant.id;
+    queue = queue.then(async () => {
+      const updated = await api('state');
+      if (finalReport || state?.participant?.id !== participantId) return;
+      state = updated; render();
+      toast('Die Angebotszeit ist abgelaufen. Es gelten wieder die regulären Preise.');
+    }).catch(() => {}).finally(() => { offerRefreshPending = false; });
+  }
   document.querySelectorAll('[data-countdown]').forEach(element => {
     element.textContent = remaining ? `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}` : 'Angebotszeit abgelaufen';
   });
@@ -622,9 +642,75 @@ function participationBanner() {
   banner.hidden = false;
   banner.innerHTML = `<div><strong>${escapeHtml(state.participant.alias)}</strong><span>${escapeHtml(state.participant.roundName)} · ${state.participant.id.slice(0, 8)}</span></div>${budgetMarkup(true)}<button class="secondary" ${state.participant.completedAt ? 'data-view="report"' : 'id="finish-participation"'}>${state.participant.completedAt ? 'Meine Auswertung' : 'Teilnahme beenden'}</button>`;
 }
+let onboardingStep = 0;
 function joinPage() {
+  // The shop is the real background of the entry dialog, not a separate landing page.
+  shop();
+}
+function syncOnboarding() {
+  const dialog = document.querySelector('#onboarding-dialog');
+  const needed = view !== 'admin' && !state.participant && !finalReport;
+  if (!needed) {
+    if (dialog.open) dialog.close();
+    document.body.classList.remove('onboarding-open');
+    if (state.participant || finalReport) { dialog.replaceChildren(); delete dialog.dataset.round; onboardingStep = 0; }
+    return;
+  }
   const round = state.workshop;
-  main.innerHTML = `<section class="page participation-page"><div class="page-title"><div><h1>Dein Einkaufsexperiment</h1><p>${escapeHtml(round?.name || 'Workshop')} · Alle Produkte und Käufe sind fiktiv.</p></div></div>${!round?.open ? '<div class="panel"><h2>Die Teilnahme ist geschlossen.</h2><p>Die Workshop-Leitung kann die Runde wieder öffnen oder eine neue starten.</p><button class="secondary" id="reload-participation">Erneut prüfen</button></div>' : `<div class="join-layout"><form id="join-form" class="panel workshop-form"><h2>Mitmachen</h2><label>Dein Spitzname<input name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"></label><p class="subtle">Bitte verwende keinen vollständigen Namen. Gleiche Spitznamen bleiben über unterschiedliche Teilnahme-IDs getrennt.</p><label>Dein fiktives Budget in Euro<input name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required></label><p>${round.budgetMode === 'hard' ? 'Festes Limit: Du kannst insgesamt nicht mehr als dein Budget bestellen.' : 'Orientierungsbudget: Überschreiten ist möglich und wird in der Auswertung sichtbar.'}${round.ownBudget ? '' : ' Das Budget wird von der Workshop-Leitung vorgegeben.'}</p><label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und angezeigte Werbung für mein Profil erfassen.</span></label><fieldset><legend>Was interessiert dich? (freiwillig)</legend>${categories.map(item => `<label class="check-label"><input type="checkbox" name="interests" value="${escapeHtml(item)}"><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset><label>Wofür stöberst du?<select name="goal"><option value="explore">Einfach entdecken</option><option value="self">Für mich selbst</option><option value="gift">Ein Geschenk suchen</option></select></label>${state.ai.configured ? '<label class="check-label"><input type="checkbox" name="aiConsent"><span>KI-Werbung und KI-Interessenprofil verwenden. Ich stimme der Übermittlung zusammengefasster Produktaktionen, angegebener Interessen, Merkliste und bewusst ausgewählter Artikel an OpenAI zu. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren. Ohne Zustimmung funktioniert der Shop mit lokaler Auswertung.</span></label>' : '<p>KI derzeit nicht eingerichtet; lokale Auswertung aktiv.</p>'}<label class="check-label"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise zur Teilnahme gelesen und möchte am fiktiven Experiment teilnehmen.</span></label><p class="form-error" role="alert" hidden></p><button class="primary" type="submit">Teilnahme starten →</button></form><div class="participation-notice"><h2>Was deine Klicks zeigen</h2><p>Der Shop erfasst bei aktiviertem Tracking Produktaufrufe, Favoriten, Warenkorbaktionen und sichtbare Anzeigen. Daraus entsteht eine unsichere Vermutung über Produktinteressen.</p><p>Deine Trackingdaten liegen nur während der laufenden Teilnahme im Arbeitsspeicher des Workshop-Servers. Es gibt keine Datenbank und kein dauerhaftes Profil. Beim Abschluss werden einzelne Klickereignisse gelöscht. Dein Interessenprofil und zusammengefasste Ergebnisse bleiben für die Workshop-Leitung bis zum Ende der Runde im RAM sichtbar. Die Leitung kann einzelne Profile oder die ganze Runde löschen. Ein Serverneustart löscht ebenfalls alle Ergebnisse.</p><p>Countdowns, niedrige Lagerbestände und Live-Aktivitäten sind simuliert. Ein Zusatzartikel kann automatisch im Warenkorb landen. Alle Verkaufstricks lassen sich in den Einstellungen ausschalten.</p><p>Du kannst Tracking jederzeit ausschalten oder deine Teilnahme löschen. Die Abschlussauswertung bleibt nur in diesem offenen Tab sichtbar. Beim Schließen, Neuladen oder über „Auswertung schließen“ wird sie verworfen. Verlassene Teilnahmen werden nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden gelöscht.</p><p class="subtle">Mit freiwilliger KI-Zustimmung erzeugt OpenAI passende Anzeigen, ergänzende Vorschläge und dein eigenes Interessenprofil. Spitzname, Sitzungs-ID, Cookies und Budget werden nicht übermittelt. Die KI kann sich irren; sie bewertet Produktinteressen, keine Persönlichkeit. Ohne Zustimmung bleibt die Auswertung lokal.</p></div></div>`}</section>`;
+  const roundKey = `${round?.id}:${round?.open}`;
+  if (dialog.dataset.round !== roundKey) {
+    onboardingStep = 0;
+    dialog.dataset.round = roundKey;
+    dialog.innerHTML = round?.open ? `<form id="join-form" class="onboarding-form" novalidate>
+      <div class="onboarding-top"><span class="wordmark">blick<span>®</span></span><span id="onboarding-progress" aria-live="polite">Schritt 1 von 3</span></div>
+      <div class="onboarding-progress" aria-hidden="true"><span></span><span></span><span></span></div>
+      <section data-onboarding-step="0"><h1 id="onboarding-title" tabindex="-1">Wie dürfen wir dich nennen?</h1><p>Ein kleiner Einkauf. Ein Blick darauf, was Werbung über dich vermutet.</p><label for="join-alias">Dein Spitzname</label><input id="join-alias" name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"><p class="subtle">Ein Spitzname reicht. Bitte keinen vollständigen Namen verwenden.</p></section>
+      <section data-onboarding-step="1" hidden><h1 tabindex="-1">Dein Budget. Deine Auswahl.</h1><p>Alles im Shop ist fiktiv. Es wird nichts bezahlt oder geliefert.</p><label for="join-budget">Dein Einkaufsbudget in Euro</label><div class="onboarding-budget"><input id="join-budget" name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required><span aria-hidden="true">€</span></div><p class="subtle">${round.budgetMode === 'hard' ? 'Festes Limit: Bestellungen über deinem Gesamtbudget werden verhindert.' : 'Ein Orientierungsbudget: Du darfst es überschreiten und siehst das später in deiner Auswertung.'}${round.ownBudget ? '' : ' Die Workshop-Leitung gibt den Betrag vor.'}</p>
+      <details class="onboarding-preferences"><summary>Deine Interessen angeben <span>freiwillig</span></summary><p>Damit Empfehlungen auch auf deinen eigenen Angaben beruhen können.</p><fieldset><legend>Was interessiert dich?</legend>${categories.map(item => `<label class="check-label"><input type="checkbox" name="interests" value="${escapeHtml(item)}"><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset><label for="join-goal">Wofür stöberst du?</label><select id="join-goal" name="goal"><option value="explore">Einfach entdecken</option><option value="self">Für mich selbst</option><option value="gift">Ein Geschenk suchen</option></select></details></section>
+      <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
+      <label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und sichtbare Werbung für meine Auswertung erfassen.</span></label>${state.ai.configured ? '<label class="check-label"><input type="checkbox" name="aiConsent"><span>Ich stimme der beschriebenen Übermittlung an OpenAI für KI-Werbung und mein KI-Profil zu. <small>Freiwillig. Ohne Zustimmung arbeitet der Shop lokal.</small></span></label>' : '<p class="subtle">Die lokale Punkteauswertung ist aktiv. Eine externe KI ist gerade nicht eingerichtet.</p>'}
+      <details class="onboarding-details"><summary>Alle Hinweise zum Experiment</summary><p>Countdown, Lagerknappheit und Live-Aktivitäten sind simuliert. Automatische Zusatzartikel können im Warenkorb landen. Alle Verkaufstricks, Werbung und Personalisierung lassen sich ausschalten; Tracking lässt sich stoppen und die Teilnahme löschen.</p><p>Admins können Profile einzeln löschen oder die Runde beenden und alle Daten entfernen. Ein Serverneustart löscht die Daten ebenfalls. Verlassene laufende Teilnahmen verfallen nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden. Logo-Klicks und Neuladen setzen deine laufende Teilnahme nicht zurück.</p><p>Die ausführliche Abschlussauswertung bleibt nur im offenen Tab. Beim Schließen oder Neuladen wird sie verworfen. Die Zusammenfassung für die Leitung bleibt bis zum Rundenende im RAM. Du kannst auch diese selbst löschen.</p></details>
+      <label class="check-label onboarding-informed"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise gelesen und möchte am fiktiven Experiment teilnehmen.</span></label></section>
+      <p class="form-error" role="alert" hidden></p><div class="onboarding-actions"><button class="text-button" type="button" id="onboarding-back" hidden>← Zurück</button><button class="primary" type="submit" id="onboarding-next" aria-label="Weiter zum Budget">Weiter <span aria-hidden="true">→</span></button></div><div class="onboarding-footer"><span>${escapeHtml(round.name)}</span><button class="text-button" type="button" data-view="admin">Workshop verwalten</button></div>
+    </form>` : `<div class="onboarding-form"><span class="wordmark">blick<span>®</span></span><h1 id="onboarding-title">Die Runde ist gerade geschlossen.</h1><p>Die Workshop-Leitung kann eine Runde öffnen. Dann kannst du direkt hier mitmachen.</p><div class="actions"><button class="primary" id="reload-participation">Erneut prüfen →</button><button class="text-button" data-view="admin">Workshop verwalten</button></div></div>`;
+    dialog.querySelector('.onboarding-progress span')?.classList.add('reached');
+    dialog.oncancel = event => event.preventDefault();
+  }
+  if (!dialog.open) {
+    dialog.showModal();
+    document.body.classList.add('onboarding-open');
+    (dialog.querySelector('[data-onboarding-step]:not([hidden]) input') || dialog.querySelector('button'))?.focus({ preventScroll: true });
+  }
+}
+function showOnboardingStep(step) {
+  onboardingStep = step;
+  const dialog = document.querySelector('#onboarding-dialog');
+  const sections = [...dialog.querySelectorAll('[data-onboarding-step]')];
+  for (const [index, section] of sections.entries()) { section.hidden = index !== step; section.querySelector('h1').id = index === step ? 'onboarding-title' : ''; }
+  dialog.querySelector('#onboarding-progress').textContent = `Schritt ${step + 1} von 3`;
+  dialog.querySelectorAll('.onboarding-progress span').forEach((part, index) => part.classList.toggle('reached', index <= step));
+  dialog.querySelector('#onboarding-back').hidden = step === 0;
+  const next = dialog.querySelector('#onboarding-next');
+  next.innerHTML = step === 2 ? 'Shoppen starten <span aria-hidden="true">→</span>' : 'Weiter <span aria-hidden="true">→</span>';
+  next.setAttribute('aria-label', ['Weiter zum Budget', 'Weiter zu den Hinweisen', 'Teilnahme starten'][step]);
+  dialog.querySelector('.form-error').hidden = true;
+  dialog.scrollTop = 0;
+  const current = sections[step];
+  (step < 2 ? current.querySelector('input') : current.querySelector('h1')).focus({ preventScroll: true });
+}
+function validateOnboardingStep() {
+  const section = document.querySelector(`[data-onboarding-step="${onboardingStep}"]`);
+  for (const input of section.querySelectorAll('input, select')) {
+    if (!input.checkValidity()) { input.reportValidity(); return false; }
+  }
+  const alias = document.querySelector('#join-alias');
+  if (onboardingStep === 0 && !/^[\p{L}\p{N} _.-]{2,32}$/u.test(alias.value.trim())) {
+    alias.setCustomValidity('Bitte verwende 2–32 Zeichen: Buchstaben, Zahlen, Leerzeichen, Punkt oder Bindestrich.');
+    alias.reportValidity();
+    alias.oninput = () => alias.setCustomValidity('');
+    return false;
+  }
+  return true;
 }
 function reportMarkup(report, adminView = false) {
   const participant = report.participant;
@@ -691,6 +777,10 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (!['join-form', 'admin-login', 'round-form', 'delete-round-form'].includes(form.id)) return;
   event.preventDefault();
+  if (form.id === 'join-form') {
+    if (!validateOnboardingStep()) return;
+    if (onboardingStep < 2) { showOnboardingStep(onboardingStep + 1); return; }
+  }
   const submit = form.querySelector('[type="submit"]'); submit.disabled = true;
   const errorBox = form.querySelector('.form-error'); errorBox.hidden = true;
   const values = new FormData(form);
@@ -712,6 +802,7 @@ document.addEventListener('submit', async event => {
   finally { submit.disabled = false; }
 });
 async function handleWorkshopButton(button) {
+  if (button.id === 'onboarding-back') { showOnboardingStep(Math.max(0, onboardingStep - 1)); return true; }
   if (button.id === 'finish-participation') {
     if (!confirm('Teilnahme beenden und dein Interessenprofil erstellen? Einzelne Klickereignisse werden auf dem Server gelöscht. Interessenprofil und Zusammenfassung bleiben bis zum Ende der Workshop-Runde für die Leitung im RAM sichtbar.')) return true;
     finishing = true;
@@ -789,7 +880,8 @@ function clearBrowserData() {
   main.replaceChildren(); document.querySelector('#participation-banner').replaceChildren();
 }
 window.addEventListener('pagehide', () => {
-  if (state?.participant) navigator.sendBeacon('/api/participation/delete', new Blob(['{}'], { type: 'application/json' }));
+  // Reloads and full document navigations must not erase an ongoing participation.
+  // Explicit deletion and server-side expiry own the lifecycle.
   clearBrowserData();
 });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

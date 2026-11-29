@@ -1,3 +1,4 @@
+import { priceFor, syncPriceVersion } from './pricing.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import { products, categories, weights, companionFor } from './catalog.js';
 import { aiStatus, cancelAnalysis, scheduleAnalysis } from './ai.js';
@@ -21,12 +22,14 @@ export function patternFor(session, productId) {
   return session.settings.techniques && session.settings[assigned] && !session.disabledProductPatterns?.includes(productId) ? assigned : null;
 }
 export function createSession() {
-  return {
+  const session = {
     id: randomUUID(), createdAt: Date.now(), touchedAt: Date.now(), settings: defaultSettings(),
     events: [], favorites: [], cart: {}, autoAdded: {}, dismissedAddons: [], excluded: [],
     preferences: { interests: [], goal: 'explore' }, aiConsent: false, uninterested: false, analysis: null, aiError: null, lastOrder: null,
     offerEndsAt: Date.now() + 5 * 60 * 1000, cartVersion: 0, patternAssignments: assignPatterns(), disabledProductPatterns: []
   };
+  syncPriceVersion(session);
+  return session;
 }
 export function recordEvent(session, type, product) {
   if (!session.settings.tracking || session.events.length >= 5000) return;
@@ -40,8 +43,10 @@ export function profile(session) {
   return categories.map(category => ({ category, score: scores[category], share: total ? Math.round(scores[category] / total * 100) : 0, excluded: session.excluded.includes(category) })).sort((a, b) => b.score - a.score);
 }
 export function state(session) {
+  const now = Date.now();
   session.patternAssignments ||= assignPatterns();
   session.disabledProductPatterns ||= [];
+  const pricing = syncPriceVersion(session, now);
   const interests = profile(session);
   const leading = interests.find(item => item.score > 0 && !item.excluded);
   const analysis = session.settings.personalization && session.settings.ai && !session.uninterested && session.analysis?.recommendations.every(item => !session.excluded.includes(products.find(product => product.id === item.productId)?.category)) ? session.analysis : null;
@@ -63,17 +68,17 @@ export function state(session) {
   const ad = {
     productId: advertised.id,
     headline: `${advertised.name} entdecken`,
-    body: `${advertised.subtitle} für ${advertised.price.toFixed(2).replace('.', ',')} € entdecken.`,
+    body: `${advertised.subtitle} entdecken.`,
     persuasiveHeadline: personalized ? `${advertised.name} passt zu deinen Interessen.` : 'Dein nächster Lieblingsfund wartet.',
     persuasiveBody: personalized ? `Du hast dir Produkte aus ${leading?.category || 'verschiedenen Kategorien'} angesehen. Entdecke deinen nächsten Fund.` : 'Entdecke etwas Neues für deinen Alltag.',
     ...(analysis?.ad || {}),
     source: analysis ? 'KI-generiert' : personalized ? 'Regelbasiert personalisiert' : 'Allgemeine Anzeige'
   };
   return {
-    ...session, profile: interests, recommended, recommendationReasons: reasons, personalized, ad,
+    ...session, pricing, profile: interests, recommended, recommendationReasons: reasons, personalized, ad,
     ai: aiStatus(session), analysisMode: analysis ? `KI · ${analysis.model}` : 'Lokale Punkteauswertung', weights,
     activePatterns: Object.fromEntries(products.map(product => [product.id, patternFor(session, product.id)])),
-    cartItems: cartItems(session), totals: cartTotals(session), related: Object.fromEntries(products.map(product => [product.id, companionFor(product.id)?.id]))
+    cartItems: cartItems(session, now), totals: cartTotals(session, now), related: Object.fromEntries(products.map(product => [product.id, companionFor(product.id)?.id]))
   };
 }
 function cartError(message, status = 400) {
@@ -96,24 +101,28 @@ function variantDescription(variant) {
   if (!variant?.sizes) return variant?.label || '';
   return `EU ${variant.sizes.EU} · UK ${variant.sizes.UK} · US Herren ${variant.sizes.US} · US Damen ${variant.sizes.US_W}`;
 }
-export function cartItems(session) {
+export function cartItems(session, now = Date.now()) {
   return Object.entries(session.cart).map(([lineId, quantity]) => {
     const [productId, variantId] = lineId.split('@');
     const product = products.find(item => item.id === productId);
     const variant = product.variants.find(option => option.id === variantId);
-    const price = Math.round(product.price * 100);
+    const pricing = priceFor(session, product, now);
+    const { price } = pricing;
     return {
       lineId, productId, variantId: variant?.id || null, variantLabel: variant?.label || '',
-      variantDescription: variantDescription(variant), quantity, price, total: price * quantity,
+      variantDescription: variantDescription(variant), quantity, ...pricing, total: price * quantity,
       automatic: Boolean(session.autoAdded[lineId]), needsSize: product.variants.length > 0 && !variant
     };
   });
 }
-export function cartTotals(session) {
-  const subtotal = cartItems(session).reduce((sum, item) => sum + item.total, 0);
-  return { subtotal, shipping: 0, total: subtotal };
+export function cartTotals(session, now = Date.now()) {
+  const items = cartItems(session, now);
+  const subtotal = items.reduce((sum, item) => sum + item.total, 0);
+  const savings = items.reduce((sum, item) => sum + item.saving * item.quantity, 0);
+  return { subtotal, savings, shipping: 0, total: subtotal };
 }
 export function changeCart(session, product, delta, variantId) {
+  syncPriceVersion(session);
   // Frühere Warenkörbe können noch eine Produkt-ID ohne Größenangabe enthalten.
   const legacyRemoval = delta < 0 && !variantId && Object.hasOwn(session.cart, product.id);
   const variant = legacyRemoval ? null : resolveVariant(product, variantId);
@@ -184,11 +193,13 @@ export function setProductPattern(session, productId, enabled) {
     session.disabledProductPatterns.push(productId);
     clearAutomaticItems(session, productId);
   }
+  syncPriceVersion(session);
 }
 export function updateSettings(session, body) {
   const analysisChanged = ['ai', 'personalization'].some(key => typeof body[key] === 'boolean' && body[key] !== session.settings[key]);
   for (const key of Object.keys(session.settings)) if (typeof body[key] === 'boolean') session.settings[key] = body[key];
   if (!session.settings.techniques || !session.settings.sneak) clearAutomaticItems(session);
+  syncPriceVersion(session);
   if (analysisChanged) scheduleAnalysis(session);
 }
 export function deleteProfile(session) {
@@ -202,21 +213,23 @@ export function deleteProfile(session) {
 export function checkout(session, body) {
   if (typeof body.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(body.requestId)) return { status: 400, error: 'Ungültige Demo-Bestellung.' };
   if ((session.orders || (session.lastOrder ? [session.lastOrder] : [])).some(order => order.requestId === body.requestId)) return null;
+  const now = Date.now();
+  syncPriceVersion(session, now);
+  const items = cartItems(session, now);
   if (body.cartVersion !== session.cartVersion) return { status: 409, error: 'Dein Warenkorb hat sich geändert. Prüfe die aktuelle Übersicht und bestätige erneut.' };
-  const items = cartItems(session);
   if (!items.length) return { status: 400, error: 'Der Warenkorb ist leer.' };
   if (items.some(item => item.needsSize)) return { status: 400, error: 'Bitte wähle vor dem Abschluss für alle Kleidungsstücke eine Größe.' };
   const previousOrders = session.orders || (session.lastOrder ? [session.lastOrder] : []);
   const spent = previousOrders.reduce((sum, order) => sum + order.totals.total, 0);
-  if (session.participant?.budgetMode === 'hard' && spent + cartTotals(session).total > session.participant.budget) return { status: 409, error: 'Dein festes Budget ist überschritten. Entferne Artikel, bevor du abschließt.' };
+  if (session.participant?.budgetMode === 'hard' && spent + cartTotals(session, now).total > session.participant.budget) return { status: 409, error: 'Dein festes Budget ist überschritten. Entferne Artikel, bevor du abschließt.' };
   session.lastOrder = {
     id: `DEMO-${randomUUID().slice(0, 8).toUpperCase()}`, requestId: body.requestId,
     at: new Date().toISOString(),
     items: items.map(item => ({
       productId: item.productId, name: products.find(product => product.id === item.productId).name,
       variantId: item.variantId, variantLabel: item.variantLabel, variantDescription: item.variantDescription,
-      price: item.price, quantity: item.quantity, automatic: item.automatic
-    })), totals: cartTotals(session)
+      price: item.price, originalPrice: item.originalPrice, discountPercent: item.discountPercent, quantity: item.quantity, automatic: item.automatic
+    })), totals: cartTotals(session, now)
   };
   session.orders = [...previousOrders, session.lastOrder];
   session.cart = {};
