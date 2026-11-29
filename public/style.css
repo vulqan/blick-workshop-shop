@@ -2155,3 +2155,6 @@ body.onboarding-open { overflow: hidden; }
 .ad-price { margin: 18px 0; }
 .ad-price .detail-price { font-size: 24px; }
 .discount-total { color: var(--accent); }
+.onboarding-without-ai { display: block; margin: 12px 0 0 auto; min-height: 44px; }
+.onboarding-ai-choice { font-size: 14px; line-height: 1.45; }
+.ad-ai-state { font-size: 14px; }

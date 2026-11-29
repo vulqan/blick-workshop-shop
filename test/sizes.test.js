@@ -9,7 +9,7 @@ const hoodie = products.find(product => product.id === 'p6');
 const cap = products.find(product => product.id === 'p7');
 function cleanSession() {
   const session = createSession();
-  session.settings.techniques = false;
+  updateSettings(session, { techniques: false });
   return session;
 }
 test('Größenoptionen passen zum Produkttyp und EU/UK/US referenzieren dieselbe Variante', () => {

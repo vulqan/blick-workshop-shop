@@ -214,11 +214,11 @@ export function checkout(session, body) {
   if (typeof body.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(body.requestId)) return { status: 400, error: 'Ungültige Demo-Bestellung.' };
   if ((session.orders || (session.lastOrder ? [session.lastOrder] : [])).some(order => order.requestId === body.requestId)) return null;
   const now = Date.now();
-  syncPriceVersion(session, now);
   const items = cartItems(session, now);
-  if (body.cartVersion !== session.cartVersion) return { status: 409, error: 'Dein Warenkorb hat sich geändert. Prüfe die aktuelle Übersicht und bestätige erneut.' };
   if (!items.length) return { status: 400, error: 'Der Warenkorb ist leer.' };
   if (items.some(item => item.needsSize)) return { status: 400, error: 'Bitte wähle vor dem Abschluss für alle Kleidungsstücke eine Größe.' };
+  syncPriceVersion(session, now);
+  if (body.cartVersion !== session.cartVersion) return { status: 409, error: 'Dein Warenkorb hat sich geändert. Prüfe die aktuelle Übersicht und bestätige erneut.' };
   const previousOrders = session.orders || (session.lastOrder ? [session.lastOrder] : []);
   const spent = previousOrders.reduce((sum, order) => sum + order.totals.total, 0);
   if (session.participant?.budgetMode === 'hard' && spent + cartTotals(session, now).total > session.participant.budget) return { status: 409, error: 'Dein festes Budget ist überschritten. Entferne Artikel, bevor du abschließt.' };

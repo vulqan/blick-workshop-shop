@@ -118,7 +118,7 @@ function advertisement() {
   const body = ad.body;
   return `<aside class="ad image-ad" data-observe-product="${product.id}" data-ad-placement="banner" aria-label="Simulierte Werbung">
     <a href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}" class="ad-image"><img src="${product.image}" alt="${product.subtitle}"></a>
-    <div class="ad-copy"><span class="ad-label">Anzeige · ${escapeHtml(ad.source)}</span><h2>${escapeHtml(headline)}</h2><p>${escapeHtml(body)}</p><div class="ad-price">${priceMarkup(product, true)}</div><a class="primary" href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}">Angebot ansehen ↗</a></div>
+    <div class="ad-copy"><span class="ad-label">Anzeige · ${escapeHtml(ad.source)}</span>${state.settings.ai && !state.analysis ? `<p class="ad-ai-state" role="status">${state.ai.status === 'error' ? 'KI gerade nicht verfügbar · lokale Anzeige aktiv' : ['pending', 'processing'].includes(state.ai.status) ? 'Deine KI-Werbung wird gerade erstellt …' : 'KI aktiviert · lokale Anzeige bis zur ersten Auswertung'}</p>` : ''}<h2>${escapeHtml(headline)}</h2><p>${escapeHtml(body)}</p><div class="ad-price">${priceMarkup(product, true)}</div><a class="primary" href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}">Angebot ansehen ↗</a></div>
     <button class="text-button ad-why" data-view="profile">Warum sehe ich das?</button>
   </aside>`;
 }
@@ -185,9 +185,8 @@ function setupCatalog() {
 function shop() {
   main.innerHTML = `<section class="hero"><div class="hero-copy"><h1>Finde dein<br>nächstes Ding.</h1><p>Für deinen Alltag, deine Ideen und alles, worauf du gerade Lust hast.</p><a href="/kategorien" data-view="categories" class="primary">Deine Welt entdecken ↗</a></div>${heroCarousel()}</section>
     <section class="category-preview"><div class="section-head"><h2>Welche Welt ist deine?</h2><a href="/kategorien" data-view="categories" class="text-button">Alle Kategorien ↗</a></div><div class="category-strip">${collections.map(collection => `<a href="/kategorie/${collection.slug}" data-category="${collection.name}"><span>${collection.name}</span><small>${collection.count} Produkte ↗</small></a>`).join('')}</div></section>
-    ${state.events.length ? personalizationArea() : ''}
+    ${personalizationArea()}
     ${catalogSection()}
-    ${state.events.length ? '' : personalizationArea()}
     <div class="experiment-note"><p>Dein Blick zählt. ${state.settings.tracking ? 'Produktaktionen werden für dieses Experiment erfasst.' : 'Das Tracking ist ausgeschaltet.'}</p><button class="text-button" data-view="settings">Einstellungen ändern</button></div>
     <button class="text-button" id="uninterested">${state.uninterested ? 'Interessen wieder auswerten' : 'Mich interessiert keines dieser Produkte'}</button>`;
   setupCatalog();
@@ -314,7 +313,8 @@ function aiPanel() {
     <p class="subtle">${escapeHtml(state.analysisMode)}${state.analysis ? ` · Stand ${state.analysis.eventCount} Aktionen` : ''}</p>
     <ol class="pipeline"><li>Produktaktionen erfassen</li><li>Interessen vermuten und passende Artikel auswählen</li><li>Anzeige für ein ausgewähltes Produkt formulieren</li></ol>
     ${state.analysis ? `<p>${escapeHtml(state.analysis.summary)}</p><p class="subtle">${escapeHtml(state.analysis.uncertainty)}</p><p class="subtle">${state.analysis.evidenceProductIds.length ? 'Beobachtete Produkte: ' : 'Noch keine beobachteten Produkte; die Auswahl beruht auf freiwilligen Angaben oder allgemeinen Entdeckungen.'}${state.analysis.evidenceProductIds.map(id => products.find(product => product.id === id)?.name).filter(Boolean).map(escapeHtml).join(', ')}</p>` : '<p class="subtle">Aktuell wählt die lokale Punkteauswertung Artikel aus der stärksten Kategorie aus und verwendet vorgefertigte Anzeigen. Mit aktivierter KI übernimmt das Sprachmodell die begründete Auswahl und die Werbetexte.</p>'}
-    ${state.ai.error ? `<p class="error">${escapeHtml(state.ai.error)}</p>` : ''}
+    ${state.ai.error ? `<p class="error">${escapeHtml(state.ai.error)}</p><p class="subtle">${state.ai.errorCode ? `Fehlercode: ${escapeHtml(state.ai.errorCode)} · ` : ''}${state.ai.remainingLiveRequests ? 'Du kannst die KI erneut anfragen.' : 'Das Limit für Live-Auswertungen ist erreicht. Der letzte Aufruf bleibt für das Abschlussprofil reserviert.'}</p>` : ''}
+    ${state.settings.ai ? `<button class="secondary" id="refresh-ai" ${state.ai.canRefresh ? '' : 'disabled'}>${['pending', 'processing'].includes(state.ai.status) ? 'KI-Anfrage läuft …' : 'KI-Auswertung erneut versuchen'}</button>` : ''}
     <div class="setting"><div><strong>Echte KI verwenden</strong><p>Sendet zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI. Ohne Spitznamen, Sitzungs-ID, Cookies oder Budget. Modell ${escapeHtml(state.ai.model)}.</p></div><button role="switch" aria-checked="${state.settings.ai}" aria-label="Echte KI verwenden" class="switch" data-toggle="ai" ${state.ai.configured ? '' : 'disabled'}></button></div>
     <p class="subtle">OpenAI kann Inhalte trotz store: false bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren. Du kannst die KI jederzeit ausschalten. Anzeigen und Empfehlungen erscheinen nur in diesem Demo-Shop; es wird keine externe Werbekampagne gebucht.</p>
   </section>`;
@@ -668,10 +668,10 @@ function syncOnboarding() {
       <section data-onboarding-step="1" hidden><h1 tabindex="-1">Dein Budget. Deine Auswahl.</h1><p>Alles im Shop ist fiktiv. Es wird nichts bezahlt oder geliefert.</p><label for="join-budget">Dein Einkaufsbudget in Euro</label><div class="onboarding-budget"><input id="join-budget" name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required><span aria-hidden="true">€</span></div><p class="subtle">${round.budgetMode === 'hard' ? 'Festes Limit: Bestellungen über deinem Gesamtbudget werden verhindert.' : 'Ein Orientierungsbudget: Du darfst es überschreiten und siehst das später in deiner Auswertung.'}${round.ownBudget ? '' : ' Die Workshop-Leitung gibt den Betrag vor.'}</p>
       <details class="onboarding-preferences"><summary>Deine Interessen angeben <span>freiwillig</span></summary><p>Damit Empfehlungen auch auf deinen eigenen Angaben beruhen können.</p><fieldset><legend>Was interessiert dich?</legend>${categories.map(item => `<label class="check-label"><input type="checkbox" name="interests" value="${escapeHtml(item)}"><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset><label for="join-goal">Wofür stöberst du?</label><select id="join-goal" name="goal"><option value="explore">Einfach entdecken</option><option value="self">Für mich selbst</option><option value="gift">Ein Geschenk suchen</option></select></details></section>
       <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
-      <label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und sichtbare Werbung für meine Auswertung erfassen.</span></label>${state.ai.configured ? '<label class="check-label"><input type="checkbox" name="aiConsent"><span>Ich stimme der beschriebenen Übermittlung an OpenAI für KI-Werbung und mein KI-Profil zu. <small>Freiwillig. Ohne Zustimmung arbeitet der Shop lokal.</small></span></label>' : '<p class="subtle">Die lokale Punkteauswertung ist aktiv. Eine externe KI ist gerade nicht eingerichtet.</p>'}
+      <label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und sichtbare Werbung für meine Auswertung erfassen.</span></label>${state.ai.configured ? '<p class="onboarding-ai-choice">Mit <strong>„Mit KI starten“</strong> stimmst du der oben beschriebenen Übermittlung an OpenAI zu. Die KI startet dann direkt für Werbung, Empfehlungen und dein Abschlussprofil. Du kannst auch ohne externe KI teilnehmen.</p>' : '<p class="subtle">Die lokale Punkteauswertung ist aktiv. Eine externe KI ist gerade nicht eingerichtet.</p>'}
       <details class="onboarding-details"><summary>Alle Hinweise zum Experiment</summary><p>Countdown, Lagerknappheit und Live-Aktivitäten sind simuliert. Automatische Zusatzartikel können im Warenkorb landen. Alle Verkaufstricks, Werbung und Personalisierung lassen sich ausschalten; Tracking lässt sich stoppen und die Teilnahme löschen.</p><p>Admins können Profile einzeln löschen oder die Runde beenden und alle Daten entfernen. Ein Serverneustart löscht die Daten ebenfalls. Verlassene laufende Teilnahmen verfallen nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden. Logo-Klicks und Neuladen setzen deine laufende Teilnahme nicht zurück.</p><p>Die ausführliche Abschlussauswertung bleibt nur im offenen Tab. Beim Schließen oder Neuladen wird sie verworfen. Die Zusammenfassung für die Leitung bleibt bis zum Rundenende im RAM. Du kannst auch diese selbst löschen.</p></details>
       <label class="check-label onboarding-informed"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise gelesen und möchte am fiktiven Experiment teilnehmen.</span></label></section>
-      <p class="form-error" role="alert" hidden></p><div class="onboarding-actions"><button class="text-button" type="button" id="onboarding-back" hidden>← Zurück</button><button class="primary" type="submit" id="onboarding-next" aria-label="Weiter zum Budget">Weiter <span aria-hidden="true">→</span></button></div><div class="onboarding-footer"><span>${escapeHtml(round.name)}</span><button class="text-button" type="button" data-view="admin">Workshop verwalten</button></div>
+      <p class="form-error" role="alert" hidden></p><div class="onboarding-actions"><button class="text-button" type="button" id="onboarding-back" hidden>← Zurück</button><button class="primary" type="submit" id="onboarding-next" data-ai-start="true" aria-label="Weiter zum Budget">Weiter <span aria-hidden="true">→</span></button></div>${state.ai.configured ? '<button class="text-button onboarding-without-ai" type="submit" data-ai-start="false" id="onboarding-local" hidden>Ohne KI starten</button>' : ''}<div class="onboarding-footer"><span>${escapeHtml(round.name)}</span><button class="text-button" type="button" data-view="admin">Workshop verwalten</button></div>
     </form>` : `<div class="onboarding-form"><span class="wordmark">blick<span>®</span></span><h1 id="onboarding-title">Die Runde ist gerade geschlossen.</h1><p>Die Workshop-Leitung kann eine Runde öffnen. Dann kannst du direkt hier mitmachen.</p><div class="actions"><button class="primary" id="reload-participation">Erneut prüfen →</button><button class="text-button" data-view="admin">Workshop verwalten</button></div></div>`;
     dialog.querySelector('.onboarding-progress span')?.classList.add('reached');
     dialog.oncancel = event => event.preventDefault();
@@ -690,9 +690,11 @@ function showOnboardingStep(step) {
   dialog.querySelector('#onboarding-progress').textContent = `Schritt ${step + 1} von 3`;
   dialog.querySelectorAll('.onboarding-progress span').forEach((part, index) => part.classList.toggle('reached', index <= step));
   dialog.querySelector('#onboarding-back').hidden = step === 0;
+  const local = dialog.querySelector('#onboarding-local');
+  if (local) local.hidden = step !== 2;
   const next = dialog.querySelector('#onboarding-next');
-  next.innerHTML = step === 2 ? 'Shoppen starten <span aria-hidden="true">→</span>' : 'Weiter <span aria-hidden="true">→</span>';
-  next.setAttribute('aria-label', ['Weiter zum Budget', 'Weiter zu den Hinweisen', 'Teilnahme starten'][step]);
+  next.innerHTML = step === 2 ? `${state.ai.configured ? 'Mit KI starten' : 'Shoppen starten'} <span aria-hidden="true">→</span>` : 'Weiter <span aria-hidden="true">→</span>';
+  next.setAttribute('aria-label', ['Weiter zum Budget', 'Weiter zu den Hinweisen', state.ai.configured ? 'Mit KI starten' : 'Teilnahme starten'][step]);
   dialog.querySelector('.form-error').hidden = true;
   dialog.scrollTop = 0;
   const current = sections[step];
@@ -781,12 +783,15 @@ document.addEventListener('submit', async event => {
     if (!validateOnboardingStep()) return;
     if (onboardingStep < 2) { showOnboardingStep(onboardingStep + 1); return; }
   }
-  const submit = form.querySelector('[type="submit"]'); submit.disabled = true;
+  if (form.dataset.submitting === 'true') return;
+  form.dataset.submitting = 'true';
+  const submits = [...form.querySelectorAll('[type="submit"]')];
+  submits.forEach(button => { button.disabled = true; });
   const errorBox = form.querySelector('.form-error'); errorBox.hidden = true;
   const values = new FormData(form);
   try {
     if (form.id === 'join-form') {
-      state = await api('participation/join', { alias: values.get('alias'), budget: Math.round(Number(values.get('budget')) * 100), informed: values.has('informed'), tracking: values.has('tracking'), aiConsent: values.has('aiConsent'), interests: values.getAll('interests'), goal: values.get('goal') });
+      state = await api('participation/join', { alias: values.get('alias'), budget: Math.round(Number(values.get('budget')) * 100), informed: values.has('informed'), tracking: values.has('tracking'), aiConsent: state.ai.configured && event.submitter?.dataset.aiStart === 'true', interests: values.getAll('interests'), goal: values.get('goal') });
       ownReport = null; exposureKeys.clear(); navigate('shop');
     }
     if (form.id === 'admin-login') { await api('admin/login', { password: values.get('password') }); form.reset(); await loadAdmin(); }
@@ -799,7 +804,7 @@ document.addEventListener('submit', async event => {
       adminSelectedId = null; await loadAdmin(); toast('Teilnahmen gelöscht. Die Runde ist geschlossen.');
     }
   } catch (error) { errorBox.textContent = error.message; errorBox.hidden = false; }
-  finally { submit.disabled = false; }
+  finally { delete form.dataset.submitting; submits.forEach(button => { button.disabled = false; }); }
 });
 async function handleWorkshopButton(button) {
   if (button.id === 'onboarding-back') { showOnboardingStep(Math.max(0, onboardingStep - 1)); return true; }

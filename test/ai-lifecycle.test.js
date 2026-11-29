@@ -59,6 +59,9 @@ test('Eine abgeschlossene Analyse wird bereitgestellt und beim Abschalten verwor
   await until(() => aiStatus(session).status === 'ready');
   assert.equal(session.analysis.eventCount, 1);
   assert.equal(session.analysis.recommendations.length, 4);
+  scheduleAnalysis(session, true);
+  assert.equal(aiStatus(session).status, 'pending');
+  assert.equal(session.analysis.recommendations.length, 4);
   cancelAnalysis(session);
   session.settings.ai = false;
   assert.equal(session.analysis, null);
@@ -116,5 +119,20 @@ test('Aufruflimit reserviert den Abschluss und stoppt weitere externe Anfragen',
   assert.equal(calls, 4);
   await finishAnalysis(session);
   assert.equal(calls, 5);
+  cancelAnalysis(session);
+});
+
+test('Nach einer ungültigen Antwort ist ein manueller neuer Versuch möglich', async () => {
+  const session = sessionWithSignals();
+  responder = async () => ({ ok: true, json: async () => ({ status: 'completed', output: [{ content: [{ type: 'output_text', text: '{}' }] }] }) });
+  scheduleAnalysis(session);
+  await until(() => aiStatus(session).status === 'error');
+  assert.equal(aiStatus(session).errorCode, 'invalid_output:profile_text');
+  assert.equal(aiStatus(session).canRefresh, true);
+  responder = async () => response();
+  scheduleAnalysis(session);
+  assert.equal(aiStatus(session).status, 'pending');
+  assert.equal(aiStatus(session).error, null);
+  // Cancel pending cooldown here; the success and bounded lifecycle paths are tested above.
   cancelAnalysis(session);
 });

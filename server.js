@@ -197,7 +197,7 @@ const server = http.createServer(async (req, res) => {
           if (settings.ai === false) session.aiConsent = false;
           updateSettings(session, settings); break;
         }
-        case '/api/ai/refresh': scheduleAnalysis(session); break;
+        case '/api/ai/refresh': scheduleAnalysis(session, true); break;
         case '/api/profile':
           if (!Array.isArray(body.excluded) || body.excluded.some(category => !categories.includes(category))) fail('Ungültige Kategorien.');
           session.excluded = [...new Set(body.excluded)]; scheduleAnalysis(session); break;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { products, categories, collections, companionFor } from '../catalog.js';
 import { createSession, state, recordEvent, changeCart, updateSettings, deleteProfile, checkout, setProductPattern, patternFor, patternTypes, assignPatterns } from '../experiment.js';
-import { generateAnalysis, validateAnalysis, interactionSummary } from '../ai.js';
+import { generateAnalysis, validateAnalysis, interactionSummary, schemaFor } from '../ai.js';
 
 function controlledSession() {
   const session = createSession();
@@ -185,4 +185,29 @@ test('Einzelnes Produkt lässt sich ohne Neuverteilung abschalten und entfernt n
   assert.deepEqual(session.patternAssignments, assigned);
   setProductPattern(session, controller.id, true);
   assert.equal(patternFor(session, controller.id), 'sneak');
+});
+
+test('Modell-Schema erzwingt dieselben Textgrenzen und tatsächlichen Produktbelege wie die Prüfung', () => {
+  const session = observedSession(); session.excluded = ['Beauty'];
+  const schema = schemaFor(session);
+  assert.equal(schema.properties.summary.maxLength, 800);
+  assert.equal(schema.properties.uncertainty.maxLength, 500);
+  assert.equal(schema.properties.recommendations.items.properties.reason.maxLength, 350);
+  assert.equal(schema.properties.ad.properties.headline.maxLength, 120);
+  assert.equal(schema.properties.ad.properties.body.maxLength, 350);
+  assert.deepEqual(schema.properties.evidenceProductIds.items.enum, ['p13']);
+  assert.equal(schema.properties.evidenceProductIds.maxItems, 1);
+  assert(!schema.properties.recommendations.items.properties.productId.enum.includes('p17'));
+  assert(!schema.properties.ad.properties.productId.enum.includes('p17'));
+  const coldStart = createSession();
+  assert.equal(schemaFor(coldStart).properties.evidenceProductIds.maxItems, 0);
+});
+test('Eine zu lange Antwort erzeugt einen eindeutigen Fehlercode ohne Preisgabe von Modellinhalten', () => {
+  const output = modelOutput(); output.summary = 'x'.repeat(801);
+  assert.throws(() => validateAnalysis(output, observedSession()), error => error.message === 'invalid_output' && error.validationReason === 'profile_text');
+});
+test('Wiederholte Vorschläge werden dedupliziert, vier belegte Vorschläge bleiben nutzbar', () => {
+  const output = modelOutput(); output.recommendations.push({ ...output.recommendations[0] });
+  const validated = validateAnalysis(output, observedSession());
+  assert.equal(validated.recommendations.length, 4);
 });
