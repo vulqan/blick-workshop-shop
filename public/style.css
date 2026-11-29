@@ -2192,3 +2192,23 @@ body.onboarding-open { overflow: hidden; }
   .compact-ad .ad-copy h2 { font-size: 20px; }
   .compact-ad .ad-copy .primary { padding: 10px 12px; min-height: 44px; }
 }
+.mission-card { padding: 18px; background: var(--ground); margin: 20px 0; }
+.mission-label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 7px; }
+.mission-card h2, .mission-report h2 { font-size: 21px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -.02em; }
+.mission-card p { font-size: 14px; line-height: 1.45; margin: 0 0 10px; }
+.mission-card p:last-child { margin-bottom: 0; }
+.mission-card .mission-attention { font-size: 13px; color: var(--muted); }
+.mission-reminder { font-size: 14px; white-space: nowrap; }
+#mission-dialog { border: 0; border-radius: 0; color: var(--ink); background: white; padding: 28px; width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); box-shadow: 0 18px 70px #17252326; }
+#mission-dialog::backdrop { background: #17252355; backdrop-filter: blur(5px); }
+#mission-dialog .mission-card { margin: 0 0 24px; }
+#mission-dialog .mission-card p { font-size: 16px; line-height: 1.5; }
+#mission-dialog .primary { display: block; margin-left: auto; }
+.mission-report { margin-bottom: 24px; }
+.mission-report .report-facts dd { font-size: 15px; font-weight: 400; max-width: 60%; }
+@media (max-width: 700px) {
+  .onboarding-form .mission-card { padding: 14px; margin: 16px 0; }
+  .mission-card h2 { font-size: 19px; }
+  .participation-banner .mission-reminder { justify-self: start; }
+  #mission-dialog { padding: 20px; }
+}

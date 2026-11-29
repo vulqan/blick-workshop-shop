@@ -321,7 +321,7 @@ function aiPanel() {
     <p class="subtle">Die KI setzt selbst keine Tracker. Ihre Anzeige wird hier im Demo-Shop mit einem vorhandenen Produktfoto ausgespielt. Beim Abschluss erhältst du zusätzlich eine Reflexion über beobachtete Verkaufssignale.</p>
     ${state.ai.error ? `<p class="error">${escapeHtml(state.ai.error)}</p><p class="subtle">${state.ai.errorCode ? `Fehlercode: ${escapeHtml(state.ai.errorCode)} · ` : ''}${state.ai.remainingLiveRequests ? 'Du kannst die KI erneut anfragen.' : 'Das Limit für Live-Auswertungen ist erreicht. Der letzte Aufruf bleibt für das Abschlussprofil reserviert.'}</p>` : ''}
     ${state.settings.ai ? `<button class="secondary" id="refresh-ai" ${state.ai.canRefresh ? '' : 'disabled'}>${['pending', 'processing'].includes(state.ai.status) ? 'KI-Anfrage läuft …' : 'KI-Auswertung erneut versuchen'}</button>` : ''}
-    <div class="setting"><div><strong>Echte KI verwenden</strong><p>Sendet zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI. Ohne Spitznamen, Sitzungs-ID, Cookies oder Budget. Modell ${escapeHtml(state.ai.model)}.</p></div><button role="switch" aria-checked="${state.settings.ai}" aria-label="Echte KI verwenden" class="switch" data-toggle="ai" ${state.ai.configured ? '' : 'disabled'}></button></div>
+    <div class="setting"><div><strong>Echte KI verwenden</strong><p>Sendet zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, die zugeteilte Mission, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI. Ohne Spitznamen, Sitzungs-ID, Cookies oder Budget. Modell ${escapeHtml(state.ai.model)}.</p></div><button role="switch" aria-checked="${state.settings.ai}" aria-label="Echte KI verwenden" class="switch" data-toggle="ai" ${state.ai.configured ? '' : 'disabled'}></button></div>
     <p class="subtle">OpenAI kann Inhalte trotz store: false bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren. Du kannst die KI jederzeit ausschalten. Anzeigen und Empfehlungen erscheinen nur in diesem Demo-Shop; es wird keine externe Werbekampagne gebucht.</p>
   </section>`;
 }
@@ -526,7 +526,7 @@ async function handleButton(button) {
   if (button.dataset.remove) await mutate('cart/remove', { lineId: button.dataset.remove });
   if (button.dataset.toggle) {
     const enableAI = button.dataset.toggle === 'ai' && !state.settings.ai;
-    if (enableAI && !confirm('Zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI senden? Ohne Namen, Cookies und Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.')) return;
+    if (enableAI && !confirm('Zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, die zugeteilte Mission, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI senden? Ohne Namen, Cookies und Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.')) return;
     button.disabled = true;
     await mutate('settings', { [button.dataset.toggle]: !state.settings[button.dataset.toggle], ...(enableAI ? { aiConsent: true } : {}) });
     button.disabled = false;
@@ -648,11 +648,22 @@ function budgetMarkup(compact = false) {
   const remainder = budget.remaining;
   return `<div class="budget-display ${compact ? 'compact' : ''} ${remainder < 0 ? 'over-budget' : ''}"><strong>${remainder < 0 ? `${euro(-remainder / 100)} über Budget` : `${euro(remainder / 100)} übrig`}</strong><span>Budget ${euro(budget.limit / 100)} · bestellt ${euro(budget.spent / 100)} · Warenkorb ${euro(budget.cart / 100)}</span>${compact ? '' : `<p>${budget.mode === 'hard' ? 'Festes Limit: Bestellungen über dem verbleibenden Budget werden verhindert.' : 'Orientierungsbudget: Du kannst es im Experiment überschreiten.'}</p>`}</div>`;
 }
+function missionCard(mission, expanded = false) {
+  if (!mission) return '';
+  return `<div class="mission-card"><span class="mission-label">Deine zufällige Einkaufsmission</span><h2 ${expanded ? 'id="mission-title"' : ''}>${escapeHtml(mission.title)}</h2><p>${escapeHtml(mission.task)}</p>${expanded ? `<p class="mission-attention">${escapeHtml(mission.attention)}</p><p class="subtle">Welche Artikel brauchst du für dein Ziel wirklich? Welche würdest du ohne die Shop-Signale wählen? Es gibt keine vorgegebene richtige Produktauswahl.</p>` : '<p class="mission-attention">Achte darauf, was deine Kaufentscheidung beeinflusst.</p>'}</div>`;
+}
+function missionReport(report) {
+  const mission = report.participant.mission;
+  if (!mission) return '';
+  const items = report.orders.flatMap(order => order.items);
+  const names = automatic => [...new Set(items.filter(item => Boolean(item.automatic) === automatic).map(item => item.name))].map(escapeHtml).join(', ');
+  return `<section class="panel mission-report"><span class="mission-label">Deine Mission · deine Auswahl</span><h2>${escapeHtml(mission.title)}</h2><p>${escapeHtml(mission.task)}</p><dl class="report-facts"><div><dt>Bewusst bestellt</dt><dd>${names(false) || 'Noch keine selbst gewählten Produkte bestellt.'}</dd></div><div><dt>Automatische Ergänzungen mitbestellt</dt><dd>${names(true) || 'Keine automatischen Ergänzungen mitbestellt.'}</dd></div></dl><p><strong>Dein Rückblick:</strong> Passt dein Einkauf zu deiner Mission? Was war nötig, was kam unterwegs dazu? Welche Rolle hatten Werbung, Angebote oder automatische Ergänzungen?</p><p class="subtle">Die Mission wurde zufällig zugeteilt. Ein dafür gekauftes Produkt muss keine persönliche Vorliebe sein. Auch bewusst auf einen Kauf zu verzichten ist eine Entscheidung.</p></section>`;
+}
 function participationBanner() {
   const banner = document.querySelector('#participation-banner');
   if (!state.participant || view === 'admin') { banner.hidden = true; return; }
   banner.hidden = false;
-  banner.innerHTML = `<div><strong>${escapeHtml(state.participant.alias)}</strong><span>${escapeHtml(state.participant.roundName)} · ${state.participant.id.slice(0, 8)}</span></div>${budgetMarkup(true)}<button class="secondary" ${state.participant.completedAt ? 'data-view="report"' : 'id="finish-participation"'}>${state.participant.completedAt ? 'Meine Auswertung' : 'Teilnahme beenden'}</button>`;
+  banner.innerHTML = `<div><strong>${escapeHtml(state.participant.alias)}</strong><span>${escapeHtml(state.participant.roundName)} · ${state.participant.id.slice(0, 8)}</span></div>${budgetMarkup(true)}<button class="text-button mission-reminder" id="show-mission">Deine Mission ↗</button><button class="secondary" ${state.participant.completedAt ? 'data-view="report"' : 'id="finish-participation"'}>${state.participant.completedAt ? 'Meine Auswertung' : 'Teilnahme beenden'}</button>`;
 }
 let onboardingStep = 0;
 function joinPage() {
@@ -660,6 +671,8 @@ function joinPage() {
   shop();
 }
 function syncOnboarding() {
+  const missionDialog = document.querySelector('#mission-dialog');
+  if (!state.participant && missionDialog.open) missionDialog.close();
   const dialog = document.querySelector('#onboarding-dialog');
   const needed = view !== 'admin' && !state.participant && !finalReport;
   if (!needed) {
@@ -669,17 +682,17 @@ function syncOnboarding() {
     return;
   }
   const round = state.workshop;
-  const roundKey = `${round?.id}:${round?.open}`;
+  const roundKey = `${round?.id}:${round?.open}:${state.mission?.id}`;
   if (dialog.dataset.round !== roundKey) {
     onboardingStep = 0;
     dialog.dataset.round = roundKey;
     dialog.innerHTML = round?.open ? `<form id="join-form" class="onboarding-form" novalidate>
       <div class="onboarding-top"><span class="wordmark">blick<span>®</span></span><span id="onboarding-progress" aria-live="polite">Schritt 1 von 3</span></div>
       <div class="onboarding-progress" aria-hidden="true"><span></span><span></span><span></span></div>
-      <section data-onboarding-step="0"><h1 id="onboarding-title" tabindex="-1">Wie dürfen wir dich nennen?</h1><p>Ein kleiner Einkauf. Ein Blick darauf, was Werbung über dich vermutet.</p><label for="join-alias">Dein Spitzname</label><input id="join-alias" name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"><p class="subtle">Ein Spitzname reicht. Bitte keinen vollständigen Namen verwenden.</p></section>
-      <section data-onboarding-step="1" hidden><h1 tabindex="-1">Dein Budget. Deine Auswahl.</h1><p>Alles im Shop ist fiktiv. Es wird nichts bezahlt oder geliefert.</p><label for="join-budget">Dein Einkaufsbudget in Euro</label><div class="onboarding-budget"><input id="join-budget" name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required><span aria-hidden="true">€</span></div><p class="subtle">${round.budgetMode === 'hard' ? 'Festes Limit: Bestellungen über deinem Gesamtbudget werden verhindert.' : 'Ein Orientierungsbudget: Du darfst es überschreiten und siehst das später in deiner Auswertung.'}${round.ownBudget ? '' : ' Die Workshop-Leitung gibt den Betrag vor.'}</p>
+      <section data-onboarding-step="0"><h1 id="onboarding-title" tabindex="-1">Wie dürfen wir dich nennen?</h1><p>Für diese Runde bekommst du eine zufällige Aufgabe.</p>${missionCard(state.mission)}<label for="join-alias">Dein Spitzname</label><input id="join-alias" name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"><p class="subtle">Ein Spitzname reicht. Bitte keinen vollständigen Namen verwenden.</p></section>
+      <section data-onboarding-step="1" hidden><h1 tabindex="-1">Dein Budget. Deine Auswahl.</h1><p>Wähle passende Produkte für deine Mission innerhalb dieses Budgets. Alles im Shop ist fiktiv.</p><label for="join-budget">Dein Einkaufsbudget in Euro</label><div class="onboarding-budget"><input id="join-budget" name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required><span aria-hidden="true">€</span></div><p class="subtle">${round.budgetMode === 'hard' ? 'Festes Limit: Bestellungen über deinem Gesamtbudget werden verhindert.' : 'Ein Orientierungsbudget: Du darfst es überschreiten und siehst das später in deiner Auswertung.'}${round.ownBudget ? '' : ' Die Workshop-Leitung gibt den Betrag vor.'}</p>
       <details class="onboarding-preferences"><summary>Deine Interessen angeben <span>freiwillig</span></summary><p>Damit Empfehlungen auch auf deinen eigenen Angaben beruhen können.</p><fieldset><legend>Was interessiert dich?</legend>${categories.map(item => `<label class="check-label"><input type="checkbox" name="interests" value="${escapeHtml(item)}"><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset><label for="join-goal">Wofür stöberst du?</label><select id="join-goal" name="goal"><option value="explore">Einfach entdecken</option><option value="self">Für mich selbst</option><option value="gift">Ein Geschenk suchen</option></select></details></section>
-      <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
+      <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, die zugeteilte Mission, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
       <label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und sichtbare Werbung für meine Auswertung erfassen.</span></label>${state.ai.configured ? '<p class="onboarding-ai-choice">Mit <strong>„Mit KI starten“</strong> stimmst du der oben beschriebenen Übermittlung an OpenAI zu. Die KI startet dann direkt für Werbung, Empfehlungen und dein Abschlussprofil. Du kannst auch ohne externe KI teilnehmen.</p>' : '<p class="subtle">Die lokale Punkteauswertung ist aktiv. Eine externe KI ist gerade nicht eingerichtet.</p>'}
       <details class="onboarding-details"><summary>Alle Hinweise zum Experiment</summary><p>Countdown, Lagerknappheit und Live-Aktivitäten sind simuliert. Automatische Zusatzartikel können im Warenkorb landen. Alle Verkaufstricks, Werbung und Personalisierung lassen sich ausschalten; Tracking lässt sich stoppen und die Teilnahme löschen.</p><p>Admins können Profile einzeln löschen oder die Runde beenden und alle Daten entfernen. Ein Serverneustart löscht die Daten ebenfalls. Verlassene laufende Teilnahmen verfallen nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden. Logo-Klicks und Neuladen setzen deine laufende Teilnahme nicht zurück.</p><p>Die ausführliche Abschlussauswertung bleibt nur im offenen Tab. Beim Schließen oder Neuladen wird sie verworfen. Die Zusammenfassung für die Leitung bleibt bis zum Rundenende im RAM. Du kannst auch diese selbst löschen.</p></details>
       <label class="check-label onboarding-informed"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise gelesen und möchte am fiktiven Experiment teilnehmen.</span></label></section>
@@ -742,7 +755,7 @@ function reportMarkup(report, adminView = false) {
   const money = report.budget;
   const productNames = ids => ids.map(id => products.find(item => item.id === id)?.name).filter(Boolean).map(escapeHtml).join(', ') || 'Keine';
   const signalText = report.settings.tracking ? 'Erfasst bei eingeschaltetem Tracking. Frühere Lücken bleiben möglich.' : 'Tracking ist ausgeschaltet. Diese Zahlen können unvollständig sein.';
-  return `<div class="report-content" data-ui><div class="report-metrics"><div><span>Ursprüngliches Budget</span><strong>${euro(money.limit / 100)}</strong></div><div><span>Bestellte Artikel</span><strong>${euro(money.spent / 100)}</strong></div><div class="${money.overspent ? 'over-budget' : ''}"><span>${money.overspent ? 'Budget überschritten um' : 'Vom Budget verbleibend'}</span><strong>${euro((money.overspent || money.limit - money.spent) / 100)}</strong></div><div><span>Automatische Artikel bestellt</span><strong>${euro(report.automaticTotal / 100)}</strong></div></div>
+  return `<div class="report-content" data-ui>${missionReport(report)}<div class="report-metrics"><div><span>Ursprüngliches Budget</span><strong>${euro(money.limit / 100)}</strong></div><div><span>Bestellte Artikel</span><strong>${euro(money.spent / 100)}</strong></div><div class="${money.overspent ? 'over-budget' : ''}"><span>${money.overspent ? 'Budget überschritten um' : 'Vom Budget verbleibend'}</span><strong>${euro((money.overspent || money.limit - money.spent) / 100)}</strong></div><div><span>Automatische Artikel bestellt</span><strong>${euro(report.automaticTotal / 100)}</strong></div></div>
   ${money.cart ? `<p class="automatic-note">Noch nicht bestellt: ${euro(money.cart / 100)} im Warenkorb. Diese Summe zählt nicht zu den Ausgaben.</p>` : ''}
   <div class="report-columns"><section class="panel"><h2>Vermutete Interessen</h2><p>${escapeHtml(report.explanation)}</p>${report.profile.filter(item => item.score > 0).map(item => `<div class="report-interest"><div><span>${escapeHtml(item.category)}${item.excluded ? ' · ausgeschlossen' : ''}</span><span>${item.score} Pkt. · ${item.share} %</span></div><div class="bar"><span style="width:${item.share}%"></span></div></div>`).join('')}<p class="subtle">Anteile an Aktionspunkten, keine Wahrscheinlichkeiten.</p>${report.aiError ? `<p class="error">${escapeHtml(report.aiError)}</p>` : ''}${report.analysis ? `<h3>Dein KI-Interessenprofil</h3><p class="subtle">${escapeHtml(report.analysis.model)} · Stand: ${report.analysis.eventCount} erfasste Aktionen</p><p>${escapeHtml(report.analysis.summary)}</p><p>${escapeHtml(report.analysis.uncertainty)}</p>` : '<p class="subtle">Lokale Punkteauswertung · keine KI-Auswertung verfügbar.</p>'}</section>
   ${influenceReport(report)}</div>
@@ -830,6 +843,12 @@ document.addEventListener('submit', async event => {
   finally { delete form.dataset.submitting; submits.forEach(button => { button.disabled = false; }); }
 });
 async function handleWorkshopButton(button) {
+  if (button.id === 'show-mission') {
+    const dialog = document.querySelector('#mission-dialog');
+    dialog.innerHTML = `${missionCard(state.participant?.mission || state.mission, true)}<button class="primary" id="close-mission">Weiter stöbern →</button>`;
+    dialog.showModal(); return true;
+  }
+  if (button.id === 'close-mission') { document.querySelector('#mission-dialog').close(); return true; }
   if (button.id === 'onboarding-back') { showOnboardingStep(Math.max(0, onboardingStep - 1)); return true; }
   if (button.id === 'finish-participation') {
     if (!confirm('Teilnahme beenden und dein Interessenprofil erstellen? Einzelne Klickereignisse werden auf dem Server gelöscht. Interessenprofil und Zusammenfassung bleiben bis zum Ende der Workshop-Runde für die Leitung im RAM sichtbar.')) return true;
@@ -908,6 +927,9 @@ function clearBrowserData() {
   for (const id of Object.keys(selectedVariants)) delete selectedVariants[id];
   query = ''; category = 'Alle'; sort = 'default'; selectedProductId = null; shoeSizeSystem = 'EU';
   checkoutStep = 1; checkoutRequestId = crypto.randomUUID(); payment = 'Demo-Karte';
+  const missionDialog = document.querySelector('#mission-dialog');
+  if (missionDialog.open) missionDialog.close();
+  missionDialog.replaceChildren();
   clearTimeout(toastTimer); document.querySelector('#toast').textContent = '';
   main.replaceChildren(); document.querySelector('#participation-banner').replaceChildren();
 }

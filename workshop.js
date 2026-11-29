@@ -1,3 +1,4 @@
+import { missionFor } from './missions.js';
 import { persuasionSummary } from './signals.js';
 import { aiConfigured } from './ai.js';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ export function roundOptions(body) {
   if (!['soft', 'hard'].includes(body.budgetMode) || typeof body.ownBudget !== 'boolean') throw failure('Ungültige Budgeteinstellung.');
   return { name: body.name.trim(), budget: body.budget, budgetMode: body.budgetMode, ownBudget: body.ownBudget };
 }
-export function joinRound(round, body) {
+export function joinRound(round, body, assignedMission) {
   if (!round?.open) throw failure('Die Teilnahme ist gerade geschlossen.', 409);
   if (typeof body.alias !== 'string' || !/^[\p{L}\p{N} _.-]{2,32}$/u.test(body.alias.trim())) throw failure('Bitte verwende 2–32 Zeichen für deinen Spitznamen (Buchstaben, Zahlen, Leerzeichen, Punkt, Bindestrich).');
   if (body.informed !== true) throw failure('Bitte lies die Hinweise zur Teilnahme.');
@@ -24,7 +25,7 @@ export function joinRound(round, body) {
   session.aiConsent = body.aiConsent === true;
   session.settings = { ...session.settings, ...round.settings, ai: aiConfigured && session.aiConsent };
   if (body.tracking === false) session.settings.tracking = false;
-  session.participant = { id: randomUUID(), alias: body.alias.trim(), roundId: round.id, roundName: round.name, joinedAt: new Date().toISOString(), completedAt: null, budget, budgetMode: round.budgetMode, feedback: null };
+  session.participant = { id: randomUUID(), alias: body.alias.trim(), roundId: round.id, roundName: round.name, joinedAt: new Date().toISOString(), completedAt: null, budget, budgetMode: round.budgetMode, feedback: null, mission: { ...(assignedMission || missionFor(round.id, session.id)) } };
   session.telemetry = [];
   session.orders = [];
   return session;

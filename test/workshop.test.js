@@ -84,6 +84,17 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     return { status: response.status, value: await response.json(), cookie: cookies.join('; ') };
   }
   await start();
+  await t.test('Missionsvorschau bleibt beim Neuladen gleich und wird bis zum Abschluss übernommen', async () => {
+    const preview = (await request('stranger', 'state')).value.mission;
+    assert(preview?.id);
+    assert.deepEqual((await request('stranger', 'state')).value.mission, preview);
+    const joined = await request('stranger', 'participation/join', { alias: 'Missionsprobe', budget: 10000, informed: true, missionId: 'forged' });
+    assert.deepEqual(joined.value.participant.mission, preview);
+    assert.deepEqual((await request('stranger', 'state')).value.mission, preview);
+    const finished = await request('stranger', 'participation/finish', {});
+    assert.deepEqual(finished.value.report.participant.mission, preview);
+    await request('stranger', 'participation/erase-completed', {});
+  });
   await t.test('Anonyme und Teilnehmende können keine fremden Profile abrufen', async () => {
     assert.equal((await request('stranger', 'admin/overview')).status, 401);
     assert.equal((await request('stranger', 'cart', { productId: 'p1', delta: 1 })).status, 401);
