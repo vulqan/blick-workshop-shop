@@ -75,6 +75,12 @@ Tracking, Personalisierung, Werbung und Dark Patterns lassen sich unabhängig ab
 
 Der fiktive Checkout umfasst Lieferung, Zahlung und Prüfung. Er verwendet keine echten Zahlungs- oder Adressdaten. Preise und Budget werden serverseitig geprüft; veraltete Preise erfordern eine erneute Prüfung. Ein wiederholter Abschluss erzeugt keine doppelte Bestellung. Am Ende werden Mission, bewusste Käufe, automatische Ergänzungen, Beobachtungen und das individuelle lokale Profil gegenübergestellt. Admins sehen einzelne laufende und abgeschlossene Profile sowie gemeinsame Kennzahlen.
 
+## Interaktiver Interessenrückblick
+
+Im laufenden Profil und beim Abschluss führt ein dreiteiliger Rückblick durch Fokus, erfasste Spur und eigene Reflexion. Animierte Balken zeigen die tatsächlichen Punkteanteile; Produktbilder stammen ausschließlich aus vorhandenen Interessenbelegen. Kapitel und aufdeckbare Fragen lassen sich mit Maus, Touch und Tastatur bedienen. Bei reduzierter Bewegung entfallen sämtliche Animationen dieses Bereichs. Es gibt keine künstliche Wartezeit, Tonspur oder zusätzliche Datenerfassung.
+
+Die detaillierten Zahlen, Mission, Bestellungen und Erklärungen bleiben aufklappbar. Im laufenden Profil sind Kategorien dort weiterhin korrigierbar; die Admin-Einzelberichte behalten ihre vollständige Darstellung. Desktop und 390-Pixel-Ansicht sowie Kapitelwechsel, Fragen und Abschluss wurden im Browser geprüft.
+
 ## Daten nur im Arbeitsspeicher
 
 Es gibt keine Datenbank, Teilnehmerdateien oder Speicherung von Profildaten im Browser. Laufende Teilnahmen und fertige Berichte liegen in JavaScript-Maps im RAM des Servers. Zufällige HttpOnly-/SameSite-Cookies ermöglichen Zugriff auf die eigene Teilnahme und deren Löschung; beim Hosting zusätzlich Secure. Zwei Tabs desselben Browserprofils teilen eine Teilnahme. Für mehrere Personen getrennte Geräte oder Browserprofile verwenden.
