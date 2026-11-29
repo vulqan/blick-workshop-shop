@@ -6,8 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 process.env.OPENAI_API_KEY = 'local-test-placeholder';
 let responder;
 globalThis.fetch = (...args) => responder(...args);
-const { scheduleAnalysis, cancelAnalysis, aiStatus, finishAnalysis, recommendationInput } = await import('../ai.js');
-const { createSession } = await import('../experiment.js');
+const { scheduleAnalysis, cancelAnalysis, aiStatus, finishAnalysis, recommendationInput, schemaFor } = await import('../ai.js');
+const { createSession, changeCart, checkout } = await import('../experiment.js');
 function sessionWithSignals() {
   const session = createSession();
   session.settings.ai = true;
@@ -92,7 +92,7 @@ test('Freiwillige Angaben und bewusste Auswahl werden genutzt, automatische Beig
   session.participant = { alias: 'Geheimer Name', budget: 5000 };
   const input = recommendationInput(session);
   assert.deepEqual(input.statedInterests, ['Gaming']);
-  assert.equal(input.shoppingGoal, 'gift');
+  assert.equal(input.shoppingGoal, 'Ein Geschenk suchen');
   assert.deepEqual(input.deliberateCart, ['p14']);
   assert.deepEqual(input.favorites, ['p13']);
   assert(!JSON.stringify(input).includes('Geheimer Name'));
@@ -135,4 +135,30 @@ test('Nach einer ungültigen Antwort ist ein manueller neuer Versuch möglich', 
   assert.equal(aiStatus(session).error, null);
   // Cancel pending cooldown here; the success and bounded lifecycle paths are tested above.
   cancelAnalysis(session);
+});
+
+test('Bewusste Bestellungen bleiben nach dem Leeren des Warenkorbs als aggregierte Produktauswahl erhalten', async () => {
+  const { products, companionFor } = await import('../catalog.js');
+  const session = createSession(); session.patternAssignments.p13 = 'sneak';
+  const product = products.find(item => item.id === 'p13');
+  const companion = companionFor(product.id);
+  changeCart(session, product, 1);
+  assert.equal(recommendationInput(session).deliberateCart.includes('p13'), true);
+  assert(Object.keys(session.autoAdded).length > 0);
+  assert.equal(checkout(session, { requestId: crypto.randomUUID(), cartVersion: session.cartVersion }), null);
+  const input = recommendationInput(session);
+  assert.deepEqual(input.deliberateCart, []);
+  assert.deepEqual(input.deliberatePurchases, [{ productId: 'p13', quantity: 1 }]);
+  assert(!input.deliberatePurchases.some(item => item.productId === companion.id));
+  assert(!JSON.stringify(input).includes(session.lastOrder.id));
+  assert(!JSON.stringify(input).includes(session.lastOrder.at));
+  assert(!JSON.stringify(input.deliberatePurchases).includes('price'));
+  assert.equal(input.shoppingGoal, 'Einfach entdecken');
+  changeCart(session, product, 1);
+  assert.equal(checkout(session, { requestId: crypto.randomUUID(), cartVersion: session.cartVersion }), null);
+  assert.deepEqual(recommendationInput(session).deliberatePurchases, [{ productId: 'p13', quantity: 2 }]);
+  session.events = [];
+  assert.deepEqual(schemaFor(session).properties.evidenceProductIds.items.enum, ['p13']);
+  session.settings.tracking = false;
+  assert.deepEqual(recommendationInput(session).deliberatePurchases, []);
 });

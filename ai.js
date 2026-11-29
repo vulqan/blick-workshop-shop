@@ -31,15 +31,26 @@ export function interactionSummary(session) {
 }
 
 export function recommendationInput(session) {
+  const purchases = new Map();
+  if (session.settings.tracking) {
+    for (const order of session.orders || (session.lastOrder ? [session.lastOrder] : [])) {
+      for (const item of order.items) if (!item.automatic) purchases.set(item.productId, (purchases.get(item.productId) || 0) + item.quantity);
+    }
+  }
   return {
     interactions: interactionSummary(session),
     statedInterests: session.preferences?.interests || [],
-    shoppingGoal: session.preferences?.goal || 'explore',
+    shoppingGoal: ({ self: 'Für mich selbst', gift: 'Ein Geschenk suchen', explore: 'Einfach entdecken' })[session.preferences?.goal] || 'Einfach entdecken',
     favorites: session.settings.tracking ? session.favorites : [],
     deliberateCart: session.settings.tracking ? [...new Set(Object.keys(session.cart).filter(id => !session.autoAdded[id]).map(id => id.split('@')[0]))] : [],
+    deliberatePurchases: [...purchases].map(([productId, quantity]) => ({ productId, quantity })),
     persuasion: persuasionSummary(session),
     excludedCategories: session.excluded
   };
+}
+function evidenceIds(session) {
+  const input = recommendationInput(session);
+  return [...new Set([...input.interactions.map(item => item.productId), ...input.favorites, ...input.deliberateCart, ...input.deliberatePurchases.map(item => item.productId)])];
 }
 const signature = session => JSON.stringify(recommendationInput(session));
 const eligible = session => session.settings.ai && session.settings.personalization && !session.uninterested && aiConfigured && session.excluded.length < categories.length;
@@ -75,7 +86,7 @@ function invalid(reason) { return Object.assign(new Error('invalid_output'), { v
 export function schemaFor(session) {
   const schema = structuredClone(analysisSchema);
   const allowedIds = products.filter(product => !session.excluded.includes(product.category)).map(product => product.id);
-  const observedIds = [...new Set(session.events.map(event => event.productId))];
+  const observedIds = evidenceIds(session);
   schema.properties.recommendations.items.properties.productId.enum = allowedIds;
   schema.properties.ad.properties.productId.enum = allowedIds;
   schema.properties.evidenceProductIds.maxItems = Math.min(12, observedIds.length);
@@ -88,7 +99,7 @@ export function schemaFor(session) {
 }
 export function validateAnalysis(value, session) {
   const allowed = new Set(products.filter(product => !session.excluded.includes(product.category)).map(product => product.id));
-  const observed = new Set(session.events.map(event => event.productId));
+  const observed = new Set(evidenceIds(session));
   const validText = (text, limit) => typeof text === 'string' && text.trim().length > 0 && [...text].length <= limit;
   if (!value || !validText(value.summary, 800) || !validText(value.uncertainty, 500)) throw invalid('profile_text');
   if (!Array.isArray(value.recommendations) || value.recommendations.length < 4 || value.recommendations.length > 8) throw invalid('recommendation_count');
@@ -114,7 +125,7 @@ export async function generateAnalysis(session, signal, fetcher = fetch) {
     body: JSON.stringify({
       model: aiModel, store: false, max_output_tokens: 3000,
       ...(/^gpt-6/.test(aiModel) ? { reasoning: { effort: 'none' } } : {}),
-      instructions: 'Du wertest Interaktionen eines fiktiven Lernshops auf Deutsch aus. Erstelle ein individuelles Interessenprofil als kurze Zusammenfassung samt Unsicherheit. Nutze beobachtete Aktionen, ausdrücklich angegebene Interessen und Einkaufsziel sowie Merkliste und bewusst ausgewählte Warenkorbartikel. Unterscheide ausdrücklich angegebene Interessen von bloßen Vermutungen. Leite keine sensiblen Eigenschaften, Alter, Geschlecht, finanzielle Lage oder Persönlichkeit ab. Ein Klick kann Neugier oder ein Geschenk bedeuten; Einkaufsziel gift ist kein Beleg für eigene Interessen. Wähle acht verschiedene verfügbare Produkte aus nicht ausgeschlossenen Kategorien: passende Produkte, sinnvolle Ergänzungen und mindestens zwei neue Entdeckungen aus anderen Kategorien. Begründe jede Empfehlung; kennzeichne Entdeckungen als solche, ohne dafür Beobachtungen zu erfinden. Ohne Signale nur allgemeine Entdeckungen und keine behaupteten Interessen. Formuliere eine sachliche Anzeige und eine persönlich ansprechende Variante. Nenne keine Preise oder zeitlichen Rabatte im Werbetext; der Shop zeigt aktuelle Preise separat an. Erfinde keine Bewertungen, Rabatte, Lagerbestände oder Live-Aktivitäten. Die Anzeige bewirbt eines der empfohlenen Produkte. evidenceProductIds enthält nur IDs aus interactions, höchstens zwölf; bei fehlenden Aktionen leeres Array. Beachte alle Längengrenzen im Antwortschema. Schreibe knappe, verständliche Texte: summary höchstens 800 Zeichen, uncertainty höchstens 500, Begründungen und Anzeigentexte höchstens 350, Überschriften höchstens 120. Nutze verschiedene Produkt-IDs ohne Wiederholungen. persuasion enthält gezählte Anzeigenkontakte, Anzeigenklicks, sichtbare Dark Patterns, innerhalb von fünf Minuten nachfolgende bewusste Produktaktionen, geöffnete Hinweise, deaktivierte Patterns und automatisch ergänzte, entfernte oder bestellte Artikel. Verwende diese Angaben für mindestens eine und höchstens drei kurze, offene Reflexionsfragen in reflectionQuestions zu tatsächlich vorhandenen Signalen. Frage etwa nach Zeitdruck, sozialer Bestätigung oder einem unbewusst übernommenen Zusatzartikel. Behaupte keine Kausalität, Manipulierbarkeit oder bewiesene Werbewirkung. Verwende keine Schwachstellen oder vermutete Beeinflussbarkeit für die Produktauswahl oder Werbung. Ohne entsprechende Signale liefere ein leeres Fragenarray. Verändere oder erfinde keine beobachteten Zahlen.',
+      instructions: 'Du wertest Interaktionen eines fiktiven Lernshops auf Deutsch aus. Erstelle ein individuelles Interessenprofil als kurze Zusammenfassung samt Unsicherheit. Nutze beobachtete Aktionen, ausdrücklich angegebene Interessen und Einkaufsziel sowie Merkliste und bewusst ausgewählte Warenkorbartikel. Unterscheide ausdrücklich angegebene Interessen von bloßen Vermutungen. Leite keine sensiblen Eigenschaften, Alter, Geschlecht, finanzielle Lage oder Persönlichkeit ab. Ein Klick kann Neugier oder ein Geschenk bedeuten; das Einkaufsziel „Ein Geschenk suchen“ ist kein Beleg für eigene Interessen. shoppingGoal ist ein lesbarer deutscher Text; gib keine technischen Feldnamen oder internen Codes aus. deliberateCart bezeichnet ausschließlich den aktuellen Warenkorb. deliberatePurchases enthält aggregierte, bewusst bestellte Produktmengen, ohne automatisch ergänzte Artikel. Nach einem Checkout kann der aktuelle Warenkorb leer sein, obwohl bewusst ausgewählte Produkte bereits bestellt wurden. Unterscheide frühere Warenkorbaktionen, aktuelle Auswahl und bereits bestellte Produkte; ein leerer Warenkorb ist kein Beleg dafür, dass es keine bewusste Auswahl gab. Beginne das Profil mit beobachteten Interessenschwerpunkten und konkreten Belegen, nicht mit fehlenden freiwilligen Angaben. Formuliere die Zusammenfassung in zwei bis drei kurzen Sätzen mit direkter Du-Ansprache; fasse Unsicherheit in höchstens zwei kurzen Sätzen zusammen. Wähle acht verschiedene verfügbare Produkte aus nicht ausgeschlossenen Kategorien: passende Produkte, sinnvolle Ergänzungen und mindestens zwei neue Entdeckungen aus anderen Kategorien. Begründe jede Empfehlung; kennzeichne Entdeckungen als solche, ohne dafür Beobachtungen zu erfinden. Ohne Signale nur allgemeine Entdeckungen und keine behaupteten Interessen. Formuliere eine sachliche Anzeige und eine persönlich ansprechende Variante. Nenne keine Preise oder zeitlichen Rabatte im Werbetext; der Shop zeigt aktuelle Preise separat an. Erfinde keine Bewertungen, Rabatte, Lagerbestände oder Live-Aktivitäten. Die Anzeige bewirbt eines der empfohlenen Produkte. evidenceProductIds enthält nur tatsächlich übermittelte Produkt-IDs aus interactions, favorites, deliberateCart oder deliberatePurchases, höchstens zwölf; ohne solche Belege leeres Array. Beachte alle Längengrenzen im Antwortschema. Schreibe knappe, verständliche Texte: summary höchstens 800 Zeichen, uncertainty höchstens 500, Begründungen und Anzeigentexte höchstens 350, Überschriften höchstens 120. Nutze verschiedene Produkt-IDs ohne Wiederholungen. persuasion enthält gezählte Anzeigenkontakte, Anzeigenklicks, sichtbare Dark Patterns, innerhalb von fünf Minuten nachfolgende bewusste Produktaktionen, geöffnete Hinweise, deaktivierte Patterns und automatisch ergänzte, entfernte oder bestellte Artikel. Verwende diese Angaben für mindestens eine und höchstens drei kurze, offene Reflexionsfragen in reflectionQuestions zu tatsächlich vorhandenen Signalen. Frage etwa nach Zeitdruck, sozialer Bestätigung oder einem unbewusst übernommenen Zusatzartikel. Behaupte keine Kausalität, Manipulierbarkeit oder bewiesene Werbewirkung. Verwende keine Schwachstellen oder vermutete Beeinflussbarkeit für die Produktauswahl oder Werbung. Ohne entsprechende Signale liefere ein leeres Fragenarray. Verändere oder erfinde keine beobachteten Zahlen.',
       input: JSON.stringify({ ...recommendationInput(session),
         catalog: products.map(({ id, name, subtitle, category, price }) => ({ id, name, subtitle, category, price }))
       }),
