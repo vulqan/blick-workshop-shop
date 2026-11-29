@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 process.env.OPENAI_API_KEY = 'local-test-placeholder';
 let responder;
 globalThis.fetch = (...args) => responder(...args);
-const { scheduleAnalysis, cancelAnalysis, aiStatus } = await import('../ai.js');
+const { scheduleAnalysis, cancelAnalysis, aiStatus, finishAnalysis, recommendationInput } = await import('../ai.js');
 const { createSession } = await import('../experiment.js');
 function sessionWithSignals() {
   const session = createSession();
@@ -63,4 +63,58 @@ test('Eine abgeschlossene Analyse wird bereitgestellt und beim Abschalten verwor
   session.settings.ai = false;
   assert.equal(session.analysis, null);
   assert.equal(aiStatus(session).status, 'disabled');
+});
+
+test('Finales KI-Profil verwendet aktuelle Aktionen und bleibt zwischen Personen getrennt', async () => {
+  const a = sessionWithSignals();
+  const b = sessionWithSignals();
+  a.events.push({ productId: 'p1', type: 'favorite', category: 'Audio' });
+  const inputs = [];
+  responder = async (_url, options) => { inputs.push(JSON.parse(JSON.parse(options.body).input)); return response(); };
+  await Promise.all([finishAnalysis(a), finishAnalysis(b)]);
+  assert.equal(a.analysis.eventCount, 2);
+  assert.equal(b.analysis.eventCount, 1);
+  assert.equal(inputs[0].interactions.length, 2);
+  assert.equal(inputs[1].interactions.length, 1);
+  assert.notEqual(a.analysis, b.analysis);
+  // An unchanged final snapshot reuses the result, avoiding duplicate paid calls.
+  await finishAnalysis(a);
+  assert.equal(inputs.length, 2);
+  cancelAnalysis(a); cancelAnalysis(b);
+});
+test('Freiwillige Angaben und bewusste Auswahl werden genutzt, automatische Beigaben und Identität nicht', () => {
+  const session = sessionWithSignals();
+  session.preferences = { interests: ['Gaming'], goal: 'gift' };
+  session.favorites = ['p13']; session.cart = { p14: 1, p15: 1 }; session.autoAdded = { p15: true };
+  session.participant = { alias: 'Geheimer Name', budget: 5000 };
+  const input = recommendationInput(session);
+  assert.deepEqual(input.statedInterests, ['Gaming']);
+  assert.equal(input.shoppingGoal, 'gift');
+  assert.deepEqual(input.deliberateCart, ['p14']);
+  assert.deepEqual(input.favorites, ['p13']);
+  assert(!JSON.stringify(input).includes('Geheimer Name'));
+  assert(!JSON.stringify(input).includes(session.id));
+  session.settings.tracking = false;
+  assert.deepEqual(recommendationInput(session).deliberateCart, []);
+  assert.deepEqual(recommendationInput(session).favorites, []);
+});
+test('Ohne KI-Zustimmung bleibt auch die Abschlussauswertung lokal', async () => {
+  const session = sessionWithSignals(); session.settings.ai = false;
+  responder = () => { throw new Error('Unzulässiger externer Aufruf'); };
+  scheduleAnalysis(session); await finishAnalysis(session);
+  assert.equal(session.analysis, null);
+});
+test('Aufruflimit reserviert den Abschluss und stoppt weitere externe Anfragen', async () => {
+  const session = sessionWithSignals();
+  let calls = 0; responder = async () => { calls += 1; return response(); };
+  // Fresh signals and canceled snapshots cannot bypass the WeakMap usage counter.
+  for (let i = 0; i < 7; i += 1) {
+    scheduleAnalysis(session);
+    await delay(950);
+    cancelAnalysis(session);
+  }
+  assert.equal(calls, 4);
+  await finishAnalysis(session);
+  assert.equal(calls, 5);
+  cancelAnalysis(session);
 });

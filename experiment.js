@@ -24,7 +24,7 @@ export function createSession() {
   return {
     id: randomUUID(), createdAt: Date.now(), touchedAt: Date.now(), settings: defaultSettings(),
     events: [], favorites: [], cart: {}, autoAdded: {}, dismissedAddons: [], excluded: [],
-    uninterested: false, analysis: null, aiError: null, lastOrder: null,
+    preferences: { interests: [], goal: 'explore' }, aiConsent: false, uninterested: false, analysis: null, aiError: null, lastOrder: null,
     offerEndsAt: Date.now() + 5 * 60 * 1000, cartVersion: 0, patternAssignments: assignPatterns(), disabledProductPatterns: []
   };
 }
@@ -44,12 +44,12 @@ export function state(session) {
   session.disabledProductPatterns ||= [];
   const interests = profile(session);
   const leading = interests.find(item => item.score > 0 && !item.excluded);
-  const personalized = Boolean(session.settings.personalization && leading && !session.uninterested);
-  const analysis = personalized && session.settings.ai ? session.analysis : null;
+  const analysis = session.settings.personalization && session.settings.ai && !session.uninterested && session.analysis?.recommendations.every(item => !session.excluded.includes(products.find(product => product.id === item.productId)?.category)) ? session.analysis : null;
+  const personalized = Boolean(session.settings.personalization && (leading || analysis) && !session.uninterested);
   const general = [products[0], products[4], products[8], products[20]];
   let recommended = general;
   let reasons = {};
-  if (personalized) {
+  if (personalized && leading) {
     const viewed = new Set(session.events.map(event => event.productId));
     recommended = products.filter(product => product.category === leading.category)
       .sort((a, b) => Number(viewed.has(a.id)) - Number(viewed.has(b.id))).slice(0, 4);
@@ -65,7 +65,7 @@ export function state(session) {
     headline: `${advertised.name} entdecken`,
     body: `${advertised.subtitle} für ${advertised.price.toFixed(2).replace('.', ',')} € entdecken.`,
     persuasiveHeadline: personalized ? `${advertised.name} passt zu deinen Interessen.` : 'Dein nächster Lieblingsfund wartet.',
-    persuasiveBody: personalized ? `Du hast dir Produkte aus ${leading.category} angesehen. Entdecke deinen nächsten Fund.` : 'Entdecke etwas Neues für deinen Alltag.',
+    persuasiveBody: personalized ? `Du hast dir Produkte aus ${leading?.category || 'verschiedenen Kategorien'} angesehen. Entdecke deinen nächsten Fund.` : 'Entdecke etwas Neues für deinen Alltag.',
     ...(analysis?.ad || {}),
     source: analysis ? 'KI-generiert' : personalized ? 'Regelbasiert personalisiert' : 'Allgemeine Anzeige'
   };
@@ -194,6 +194,8 @@ export function updateSettings(session, body) {
 export function deleteProfile(session) {
   cancelAnalysis(session);
   session.events = [];
+  session.preferences = { interests: [], goal: 'explore' };
+  session.settings.ai = false; session.aiConsent = false;
   session.excluded = [];
   session.uninterested = false;
 }

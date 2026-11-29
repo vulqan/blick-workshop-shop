@@ -29,21 +29,21 @@ Die Anwendung unterstützt zwei Auswertungen, deren Herkunft in Profil und Anzei
 | Betriebsart | Verhalten |
 | --- | --- |
 | Lokale Punkteauswertung | Gewichtet Aktionen, findet die stärkste Kategorie, bevorzugt bisher ungesehene Artikel und wählt einen vordefinierten Anzeigentext. Funktioniert offline. |
-| Echte KI | Übermittelt zusammengefasste Produktaktionen an die OpenAI Responses API. Das Modell formuliert eine Interessenvermutung samt Unsicherheit, wählt vier Produkte mit Begründungen und erstellt passende Werbetexte. |
+| Echte KI | Übermittelt zusammengefasste Produktaktionen an die OpenAI Responses API. Das Modell formuliert eine Interessenvermutung samt Unsicherheit, wählt bis zu acht Produkte mit Begründungen und erstellt passende Werbetexte. |
 
-Die lokale Auswertung ist aktiv. Die echte KI wird erst in einem späteren Einrichtungsschritt freigeschaltet.
+Mit gesetztem `OPENAI_API_KEY` kann jede Person beim Einstieg freiwillig der KI-Auswertung zustimmen oder sie später unter Einstellungen einschalten. Standardmodell ist `gpt-6-luna`; `OPENAI_MODEL` wählt das Modell serverseitig. Render: Service → Environment → Schlüssel und Modell setzen → Save, rebuild and deploy. Ohne Zustimmung erfolgen keine externen Aufrufe.
 
-### KI-Anbindung folgt später
+Die KI berücksichtigt aggregierte Aktionen, freiwillige Kategorien und Einkaufsziel, Merkliste und bewusst gewählte Warenkorbartikel. Automatisch ergänzte Artikel gelten nicht als positives Signal. Sie wählt bis zu acht Produkte, einschließlich Ergänzungen und neuer Entdeckungen, und erstellt Anzeigen sowie beim Abschluss das persönliche Interessenprofil. Admins können jedes laufende und fertige Profil einzeln ansehen und vergleichen. Fertige Auswertungen bleiben ausschließlich im RAM bis die Runde über „Alle Teilnahmen löschen“ beendet wird. Einzelne Klickereignisse werden beim Abschluss gelöscht. Teilnehmende können ihr fertiges Profil über einen separaten HttpOnly-Löschcookie ebenfalls löschen. Ein Serverneustart löscht sämtliche Daten.
 
-Die Workshop-Version verwendet ausschließlich die lokale Punkteauswertung. Der KI-Schalter ist in der Oberfläche gesperrt; die HTTP-API lässt eine Aktivierung ebenfalls nicht zu. Auch ein gesetzter `OPENAI_API_KEY` aktiviert keine externen Aufrufe. Die vorhandene Implementierung in `ai.js` bleibt für einen späteren Einrichtungsschritt erhalten und wird mit simulierten Antworten getestet.
+Es werden standardmäßig höchstens 200 Aufrufe pro Serverstart und fünf pro Teilnahme zugelassen (davon einer für den Abschluss reserviert), höchstens zwei gleichzeitig mit maximal 25 Sekunden Wartezeit bei Auslastung, keine automatischen Wiederholungen. `OPENAI_MAX_REQUESTS` (0–1000) und `OPENAI_MAX_SESSION_REQUESTS` (0–10) können diese Grenzen ändern. Die Zähler liegen im RAM und starten bei Neustart erneut. Diese Mengenbegrenzung ist kein garantierter Dollarhöchstbetrag. Automatisches Aufladen im API-Konto ausgeschaltet lassen.
 
-Die folgenden Angaben beschreiben diese vorbereitete Implementierung, nicht den aktuell aktivierten Workshop-Betrieb.
+`store: false` verhindert keine Missbrauchsschutz-Protokolle bei OpenAI: Inhalte können dort standardmäßig bis zu 30 Tage aufbewahrt werden. Darauf weist die freiwillige Zustimmung hin. Die lokale Löschung entfernt keine bereits übermittelten Inhalte bei OpenAI.
 
 Der Schlüssel bleibt serverseitig. `.env` ist in `.gitignore` aufgenommen. API-Aufrufe können Kosten im verwendeten OpenAI-Konto verursachen.
 
-Das Modell erhält Produkt-ID, Kategorie, Aktionsart und Häufigkeit sowie den Produktkatalog und ausgeschlossene Kategorien. Sitzungs-ID, Cookies, genaue Aktionszeitstempel und Bestelldaten werden ausgelassen. Die Anwendung verwendet `store: false`. Beim Ausschalten der KI wird die laufende Auswertung abgebrochen und ihre lokale Antwort verworfen.
+Das Modell erhält Produkt-ID, Kategorie, Aktionsart und Häufigkeit sowie den Produktkatalog und ausgeschlossene Kategorien. Sitzungs-ID, Cookies, genaue Aktionszeitstempel und vollständige Bestelldaten werden ausgelassen. Die Anwendung verwendet `store: false`. Beim Ausschalten der KI wird die laufende Auswertung abgebrochen und ihre lokale Antwort verworfen.
 
-Die Implementierung verwendet strukturierte JSON-Ausgaben und prüft Produkt-IDs, Ausschlüsse, eindeutige Empfehlungen sowie tatsächlich beobachtete Belege. Modelltexte werden vor der Darstellung als HTML maskiert. Mehrere schnelle Aktionen werden gebündelt, zwischen Analyse-Starts liegen mindestens zehn Sekunden pro laufender Auswertungsfolge. Ein Aufruf wird nach zwanzig Sekunden abgebrochen. Bei Fehlern übernimmt die lokale Auswertung und das Backend zeigt den Grund an.
+Die Implementierung verwendet strukturierte JSON-Ausgaben und prüft Produkt-IDs, Ausschlüsse, eindeutige Empfehlungen sowie tatsächlich beobachtete Belege. Modelltexte werden vor der Darstellung als HTML maskiert. Mehrere schnelle Aktionen werden gebündelt, zwischen Analyse-Starts liegen mindestens zwanzig Sekunden pro laufender Auswertungsfolge. Ein Aufruf wird nach fünfundzwanzig Sekunden abgebrochen. Bei Fehlern übernimmt die lokale Auswertung und das Backend zeigt den Grund an.
 
 Grundlagen sind die offizielle Dokumentation zu [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses) und die [Modellbeschreibung](https://developers.openai.com/api/docs/models/gpt-4.1-mini).
 
@@ -63,7 +63,7 @@ Die Schalter wirken unabhängig voneinander.
 | Personalisierung | Schaltet auf allgemeine Produktauswahl und allgemeine Anzeigen um. Die echte KI pausiert. |
 | Werbung | Blendet sämtliche Anzeigen im Shop aus. Empfehlungen bleiben verfügbar. |
 | Dark Patterns | Schaltet alle simulierten Verkaufstricks gemeinsam ab. |
-| Echte KI verwenden | In dieser Version gesperrt; spätere Einrichtung vorgesehen. |
+| Echte KI verwenden | Mit freiwilliger Zustimmung aktivierbar, jederzeit abschaltbar. |
 
 ## Karussell und Kategorien
 
@@ -123,9 +123,9 @@ Ein Produktaufruf erzeugt einen Klick und eine Seitenaktion, zusammen 3 Punkte. 
 - `/teilnehmen`: Spitzname (kein voller Name erforderlich), Hinweise und optional eigenes Startbudget. Gleiche Spitznamen bleiben durch zufällige Teilnahme-IDs getrennt.
 - **Orientierungsbudget:** Überschreiten ist erlaubt und wird ausgewertet.
 - **Festes Budget:** Der Server verhindert Bestellungen, deren Summe zusammen mit früheren Bestellungen das Limit überschreitet. Automatisch ergänzte Artikel zählen mit.
-- `/auswertung`: Während der Teilnahme ein Zwischenstand; nach Abschluss eine einmalig an den Browser übergebene Auswertung mit Budgetvergleich, Interessen, Anzeigen und Bestellungen. Die Abschlussauswertung und Rückmeldung existieren ausschließlich im JavaScript-Arbeitsspeicher des offenen Tabs. Es gibt keinen Download und keine Speicherung in Local Storage, Session Storage oder IndexedDB.
-- **Teilnahme beenden:** Der Server gibt den Bericht einmalig zurück und löscht die Teilnahme sofort aus dem Arbeitsspeicher und der Admin-Übersicht. Ein erneuter Aufruf kann sie nicht abrufen. „Auswertung schließen & verwerfen“, Neuladen oder Schließen des Tabs verwirft auch die Browserauswertung.
-- **Admin:** `/admin` erfordert `ADMIN_PASSWORD`. Live-Übersicht je Runde, Einzelberichte und gemeinsame Kennzahlen ausschließlich laufender Teilnahmen; neue Runden, Teilnahme öffnen/schließen, Vorgaben und Hauptschalter pro laufender Person. Nach dem Abschluss entfällt die Person aus allen Summen. Die Ansicht aktualisiert sich im sichtbaren Tab alle fünf Sekunden. Es gibt kein Archiv abgeschlossener Profile und keine nachträgliche Gesamtauswertung aller Personen.
+- `/auswertung`: Während der Teilnahme ein Zwischenstand; nach Abschluss eine einmalig an den Browser übergebene Auswertung mit Budgetvergleich, Interessen, Anzeigen und Bestellungen. Die ausführliche Abschlussauswertung und die lokale Rückmeldung existieren im JavaScript-Arbeitsspeicher des offenen Tabs; die Zusammenfassung für den Admin bleibt im Server-RAM bis zum Rundenende. Es gibt keinen Download und keine Speicherung in Local Storage, Session Storage oder IndexedDB.
+- **Teilnahme beenden:** Erstellt das finale Interessenprofil und entfernt die einzelnen Ereignisse vom Server. Die Zusammenfassung bleibt für den Admin bis zum Ende der Runde ausschließlich im RAM. Der Browser erhält einmalig den ausführlichen Bericht; dort lässt sich auch die serverseitige Zusammenfassung löschen.
+- **Admin:** `/admin` erfordert `ADMIN_PASSWORD`. Übersicht je Runde mit laufenden und abgeschlossenen Einzelprofilen, gemeinsamen Kennzahlen, einzelnen Löschfunktionen und „Alle Teilnahmen dieser Runde löschen“. Letzteres beendet die Runde und löscht sämtliche zugehörigen Daten. Die Ansicht aktualisiert sich im sichtbaren Tab alle fünf Sekunden.
 - **Löschen:** Admins können einzelne Teilnahmen oder alle Teilnahmen einer Runde löschen. Bei der gesamten Runde ist der Rundennamen einzugeben; die Runde wird anschließend geschlossen. Die Summen werden beim nächsten Abruf aus den verbleibenden Profilen neu berechnet. Die Anwendung erstellt keine Exporte oder Datenbank-Backups.
 
 Anzeigenkontakte zählen bei mindestens 50 % Sichtbarkeit pro Seitenaufruf und Anzeigenplatz. Anzeigenklicks und sichtbare Countdown-/Knappheits-/Aktivitäts-Signale werden getrennt von Interessenpunkten erfasst. Ohne Tracking entstehen keine neuen Beobachtungen. Die Kennzahlen zeigen Zusammenhänge, keine bewiesene Werbewirkung. Gruppenvergleiche verwenden aktuelle Einstellungen; es gibt keine zufällige Gruppenzuteilung.
@@ -134,7 +134,7 @@ Es gibt keine Datenbank und keine Dateispeicherung für Teilnahmen. `storage.js`
 
 Beim Verlassen der Seite (auch beim Neuladen) sendet der Browser zusätzlich ein Löschsignal. Dieses ist bei abruptem Browserabbruch oder fehlender Verbindung nicht garantiert. Verlassene Teilnahmen verfallen daher nach 30 Minuten ohne Aktivität, spätestens zwei Stunden nach ihrem Start; der Server prüft dies vor API-Aufrufen und zusätzlich jede Sekunde. Auch die Abschlussauswertung wird beim Verlassen aus dem Browserzustand entfernt. Die App unterbindet API-Caching. Die Aussage betrifft die Datenhaltung dieser Anwendung; Betriebssysteme, Browser und Hosting-Anbieter verwalten daneben ihre eigenen Betriebsdaten.
 
-Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Das Beenden oder Verlassen einer Seite löscht diese gemeinsame Teilnahme auch für weitere Tabs. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz vorgesehen. Pro Runde werden höchstens 500 laufende Teilnahmen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
+Zwei Tabs desselben Browsers verwenden dieselbe Teilnahme. Das Beenden oder Verlassen einer Seite löscht diese gemeinsame Teilnahme auch für weitere Tabs. Für parallele Personen getrennte Geräte oder Browserprofile verwenden. Der Server ist für eine einzelne Instanz vorgesehen. Pro Runde werden höchstens 500 laufende und abgeschlossene Teilnahmen zusammen zugelassen. Das ist eine Schutzgrenze, keine durch einen Lasttest bestätigte Kapazitätsangabe.
 
 ## GitHub und Hosting
 
@@ -153,7 +153,7 @@ ADMIN_PASSWORD=ein-eigenes-geheimes-passwort
 PUBLIC_ORIGIN=https://deine-tatsaechliche-shop-adresse
 ```
 
-`ADMIN_PASSWORD` muss im Produktionsbetrieb mindestens zwölf Zeichen haben; `PUBLIC_ORIGIN` muss die exakte HTTPS-Adresse ohne abschließenden Schrägstrich sein. Der Start wird ohne diese Angaben abgebrochen. Geheimnisse gehören in die Umgebungsvariablen des Hosting-Anbieters. `PORT` wird vom Anbieter gesetzt. `/healthz` dient als Healthcheck. Vor dem Workshop den vollständigen Ablauf mit zwei Geräten testen und die sofortige Löschung nach Abschluss sowie den automatischen Ablauf verlassener Sitzungen prüfen.
+`ADMIN_PASSWORD` muss im Produktionsbetrieb mindestens zwölf Zeichen haben; `PUBLIC_ORIGIN` muss die exakte HTTPS-Adresse ohne abschließenden Schrägstrich sein. Der Start wird ohne diese Angaben abgebrochen. Geheimnisse gehören in die Umgebungsvariablen des Hosting-Anbieters. `PORT` wird vom Anbieter gesetzt. `/healthz` dient als Healthcheck. Vor dem Workshop den vollständigen Ablauf mit zwei Geräten testen und die Löschung der Einzelereignisse beim Abschluss sowie aller Profile am Rundenende sowie den automatischen Ablauf verlassener Sitzungen prüfen.
 
 Die Konfiguration ist vorbereitet; eine öffentliche Bereitstellung ist damit noch nicht erfolgt.
 
@@ -186,6 +186,6 @@ In Safari wurden zuvor Produktseiten, Anzeigen, Warenkorb und Checkout geprüft.
 
 Alle Namen, Preise und Produktangaben sind Beispieldaten. Alle 90 Produkte referenzieren unterschiedliche Bilddateien. Alle 42 zuvor mit SVG-Illustrationen bebilderten Artikel (p49 bis p90) besitzen jetzt eigene fotorealistische Produktaufnahmen aus dem integrierten ImageGen-Tool. Zusammen mit den bisherigen 22 Bildern sind 64 Produktaufnahmen KI-generiert, darunter Springseil, Widerstandsbänder, Campingbecher, Plektren, Zubehör und weitere zuvor doppelt oder unpassend bebilderte Artikel. Sie liegen unter `public/images/p<Produktnummer>.jpg` und sind auf der Produktseite als KI-generiert gekennzeichnet. Die vollständigen verwendeten Prompts und Dateinamen stehen in `public/images/generated-assets.json`. Die übrigen Unsplash-Aufnahmen sind illustrative Stockfotos. Bildquellen und generierte Motive sind in `public/images/sources.json` zugeordnet. DM Sans stammt aus dem [Google-Fonts-Repository](https://github.com/google/fonts/tree/main/ofl/dmsans). Die Schriftlizenz liegt in `public/FONT-LICENSE.txt`.
 
-Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Datenverlust bei Neustart, einmalige Abschlussauswertung, sofortige Löschung und fehlende Datenbankdateien. In Safari wurde der Sitzungsablauf mit Produktaufruf, Warenkorb, Abschlussauswertung und anschließendem Verwerfen geprüft. Eine vollständige Prüfung sämtlicher Admin- und Mobilansichten steht noch aus. Ein öffentlicher Hosting- und Lasttest steht ebenfalls aus.
+Die neuen Workshop-Tests prüfen zusätzlich Profiltrennung, Zugriffsschutz, kumulative Budgetlimits, Abschluss, Rundenwechsel, Datenverlust bei Neustart, einmalige Abschlussauswertung, Löschung von Rohdaten beim Abschluss, flüchtige Admin-Berichte, Löschung am Rundenende und fehlende Datenbankdateien. In Safari wurde der Sitzungsablauf mit Produktaufruf, Warenkorb, Abschlussauswertung und anschließendem Verwerfen geprüft. Eine vollständige Prüfung sämtlicher Admin- und Mobilansichten steht noch aus. Ein öffentlicher Hosting- und Lasttest steht ebenfalls aus.
 
 Die 42 ergänzten Produktbilder wurden einzeln generiert, visuell auf Motiv und Zuordnung geprüft und als JPEG mit 1.000 × 1.000 Pixeln eingebunden. Es sind keine SVG-Platzhalter mehr im aktiven Produktkatalog.

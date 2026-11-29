@@ -1,3 +1,4 @@
+import { aiConfigured } from './ai.js';
 import { randomUUID } from 'node:crypto';
 import { products, categories } from './catalog.js';
 import { createSession, profile, cartTotals, patternFor } from './experiment.js';
@@ -16,7 +17,11 @@ export function joinRound(round, body) {
   const budget = round.ownBudget ? body.budget : round.budget;
   if (!Number.isSafeInteger(budget) || budget < 100 || budget > 1000000) throw failure('Bitte wähle ein Budget zwischen 1 und 10.000 Euro.');
   const session = createSession();
-  session.settings = { ...session.settings, ...round.settings, ai: false };
+  if (body.interests !== undefined && (!Array.isArray(body.interests) || body.interests.length > categories.length || body.interests.some(category => !categories.includes(category)))) throw failure('Ungültige Interessen.');
+  if (body.goal !== undefined && !['self', 'gift', 'explore'].includes(body.goal)) throw failure('Ungültiges Einkaufsziel.');
+  session.preferences = { interests: [...new Set(body.interests || [])], goal: body.goal || 'explore' };
+  session.aiConsent = body.aiConsent === true;
+  session.settings = { ...session.settings, ...round.settings, ai: aiConfigured && session.aiConsent };
   if (body.tracking === false) session.settings.tracking = false;
   session.participant = { id: randomUUID(), alias: body.alias.trim(), roundId: round.id, roundName: round.name, joinedAt: new Date().toISOString(), completedAt: null, budget, budgetMode: round.budgetMode, feedback: null };
   session.telemetry = [];
@@ -55,13 +60,14 @@ export function personalReport(session) {
     profile: interests, orders, automaticTotal,
     adViews: count('ad_view'), adClicks: count('ad_click'), autoAdded: count('auto_add'), autoRemoved: count('auto_remove'),
     patterns: Object.fromEntries(['countdown', 'scarcity', 'activity'].map(pattern => [pattern, observations.filter(event => event.type === 'pattern_view' && event.pattern === pattern).length])),
-    events: session.events, observations, analysis: session.analysis,
+    categoryViews: Object.fromEntries(categories.map(category => [category, views.filter(event => event.category === category).length])),
+    events: session.events, observations, analysis: session.analysis, aiError: session.aiError, preferences: session.preferences,
     explanation: interests[0]?.score ? `Die meisten Aktionspunkte entfallen auf ${interests[0].category}. Das ist eine Vermutung über Produktinteressen, keine Aussage über deine Persönlichkeit.` : 'Bisher liegen keine Produktaktionen für eine Interessenvermutung vor.',
     uncertainty: 'Klicks können Neugier, Geschenke oder Zufall bedeuten. Die Zahlen zeigen beobachtete Aktionen und belegen keine Wirkung von Werbung oder Verkaufstricks.'
   };
 }
-export function aggregateReports(sessions) {
-  const reports = sessions.map(personalReport);
+export function aggregateReports(sessions, completed = []) {
+  const reports = [...sessions.map(personalReport), ...completed];
   const sum = key => reports.reduce((total, report) => total + report[key], 0);
   const spent = reports.reduce((total, report) => total + report.budget.spent, 0);
   const grouped = new Map();
@@ -78,7 +84,7 @@ export function aggregateReports(sessions) {
     spent, averageSpent: reports.length ? Math.round(spent / reports.length) : 0,
     overspent: reports.filter(report => report.budget.overspent > 0).length,
     adViews: sum('adViews'), adClicks: sum('adClicks'), autoAdded: sum('autoAdded'), autoRemoved: sum('autoRemoved'), automaticTotal: sum('automaticTotal'),
-    categories: categories.map(category => ({ category, views: reports.reduce((total, report) => total + report.events.filter(event => event.type === 'detail' && event.category === category).length, 0) })).sort((a, b) => b.views - a.views),
+    categories: categories.map(category => ({ category, views: reports.reduce((total, report) => total + (report.categoryViews?.[category] || 0), 0) })).sort((a, b) => b.views - a.views),
     groups: [...grouped.values()],
     note: 'Vergleich nach den aktuellen Einstellungen der Teilnahme. Einstellungen können während des Durchlaufs wechseln. Keine zufällige Gruppenzuteilung, kein Nachweis einer Ursache.'
   };

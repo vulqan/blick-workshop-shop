@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { products, categories, collections, weights } from './catalog.js';
 import { createSession, state, recordEvent, changeCart, cartItems, changeCartVariant, removeCartItem, setProductPattern, updateSettings, deleteProfile, checkout } from './experiment.js';
-import { cancelAnalysis, scheduleAnalysis, onAnalysisChange } from './ai.js';
+import { cancelAnalysis, scheduleAnalysis, finishAnalysis, onAnalysisChange } from './ai.js';
 import { WorkshopStore } from './storage.js';
 import { joinRound, roundOptions, budgetStatus, personalReport, aggregateReports, recordTelemetry } from './workshop.js';
 import { adminAuth } from './auth.js';
@@ -42,9 +42,10 @@ function roundSessions(id) { return [...sessions.values()].filter(session => ses
 function adminData(roundId) {
   const round = store.round(roundId) || store.activeRound();
   const participants = roundSessions(round.id);
+  const reports = [...participants.map(personalReport), ...store.completedReports(round.id)];
   return {
-    rounds: store.rounds(), round, summary: aggregateReports(participants),
-    participants: participants.map(session => { const report = personalReport(session); return { ...session.participant, actions: report.actions, spent: report.budget.spent, overspent: report.budget.overspent, topCategory: report.profile[0]?.score ? report.profile[0].category : null, adViews: report.adViews, adClicks: report.adClicks }; })
+    rounds: store.rounds(), round, summary: aggregateReports(participants, store.completedReports(round.id)),
+    participants: reports.map(report => { return { ...report.participant, actions: report.actions, spent: report.budget.spent, overspent: report.budget.overspent, topCategory: report.profile[0]?.score ? report.profile[0].category : null, adViews: report.adViews, adClicks: report.adClicks }; })
   };
 }
 const server = http.createServer(async (req, res) => {
@@ -72,8 +73,9 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && url.pathname === '/api/admin/overview') return json(res, 200, adminData(url.searchParams.get('round')));
         if (req.method === 'GET' && url.pathname === '/api/admin/participant') {
           const session = [...sessions.values()].find(item => item.participant?.id === url.searchParams.get('id'));
-          if (!session) fail('Teilnahme nicht gefunden.', 404);
-          return json(res, 200, personalReport(session));
+          const report = session ? personalReport(session) : store.completed.get(url.searchParams.get('id'))?.report;
+          if (!report) fail('Teilnahme nicht gefunden.', 404);
+          return json(res, 200, report);
         }
         if (req.method !== 'POST') fail('Endpunkt nicht gefunden.', 404);
         const body = await readBody(req);
@@ -89,14 +91,17 @@ const server = http.createServer(async (req, res) => {
           case '/api/admin/participant/settings': {
             const target = [...sessions.values()].find(item => item.participant?.id === body.id);
             if (!target) fail('Teilnahme nicht gefunden.', 404);
+            if (target.finishing) fail('Die Abschlussauswertung läuft bereits.', 409);
             if (target.participant.completedAt) fail('Die Teilnahme ist abgeschlossen.', 409);
             const settings = { ...body.settings }; delete settings.ai;
             updateSettings(target, settings); store.save(target); break;
           }
           case '/api/admin/participant/delete': {
             const target = [...sessions.values()].find(item => item.participant?.id === body.id);
-            if (!target) fail('Teilnahme nicht gefunden.', 404);
-            removeParticipation(target); break;
+            if (target) removeParticipation(target);
+            else if (store.completed.has(body.id)) store.delete(body.id);
+            else fail('Teilnahme nicht gefunden.', 404);
+            break;
           }
           case '/api/admin/round/delete-data': {
             const round = store.round(body.roundId); if (!round) fail('Runde nicht gefunden.', 404);
@@ -120,11 +125,16 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/report') return json(res, 200, session.participant ? personalReport(session) : null);
       if (req.method !== 'POST') fail('Endpunkt nicht gefunden.', 404);
       const body = await readBody(req);
+      if (url.pathname === '/api/participation/erase-completed') {
+        store.eraseCompleted(cookieValue(req, 'blick_erasure'));
+        res.setHeader('Set-Cookie', cookie('blick_erasure', '', 0));
+        return json(res, 200, ownState(session));
+      }
       if (url.pathname === '/api/participation/join') {
         if (session.participant) fail('Beende oder lösche zuerst deine aktuelle Teilnahme.', 409);
-        if (roundSessions(store.activeRound().id).length >= 500) fail('Diese Runde hat ihr Teilnahmelimit erreicht.', 409);
+        if (roundSessions(store.activeRound().id).length + store.completedReports(store.activeRound().id).length >= 500) fail('Diese Runde hat ihr Teilnahmelimit erreicht.', 409);
         session = joinRound(store.activeRound(), body);
-        store.insert(session); sessions.set(session.id, session);
+        store.insert(session); sessions.set(session.id, session); scheduleAnalysis(session);
         res.setHeader('Set-Cookie', cookie('blick_session', session.id));
         return json(res, 200, ownState(session));
       }
@@ -135,12 +145,19 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, ownState(session));
       }
       if (url.pathname === '/api/participation/finish') {
+        if (session.finishing) fail('Die Abschlussauswertung läuft bereits.', 409);
+        session.finishing = true;
+        await finishAnalysis(session);
+        if (!sessions.has(session.id)) fail('Die Teilnahme wurde bereits gelöscht.', 410);
         session.participant.completedAt = new Date().toISOString();
         const report = personalReport(session);
+        const eraseToken = randomUUID();
         removeParticipation(session);
-        res.setHeader('Set-Cookie', cookie('blick_session', '', 0));
+        store.archive(report, eraseToken);
+        res.setHeader('Set-Cookie', [cookie('blick_session', '', 0), cookie('blick_erasure', eraseToken)]);
         return json(res, 200, { report, state: ownState(createSession()) });
       }
+      if (session.finishing) fail('Die Abschlussauswertung läuft bereits.', 409);
       if (session.participant.completedAt) fail('Deine Teilnahme ist abgeschlossen. Du kannst deine Auswertung ansehen.', 409);
       const product = products.find(item => item.id === body.productId);
       const previousAutomatic = new Set(Object.keys(session.autoAdded));
@@ -172,11 +189,15 @@ const server = http.createServer(async (req, res) => {
           if (!product || typeof body.enabled !== 'boolean') fail('Ungültige Pattern-Einstellung.');
           setProductPattern(session, product.id, body.enabled); break;
         case '/api/settings': {
-          // AI activation is deliberately deferred until the workshop API setup.
-          const settings = { ...body }; delete settings.ai;
+          const settings = { ...body };
+          if (settings.ai === true && !session.aiConsent) {
+            if (body.aiConsent !== true) fail('Bitte stimme der Übermittlung an OpenAI zuerst zu.');
+            session.aiConsent = true;
+          }
+          if (settings.ai === false) session.aiConsent = false;
           updateSettings(session, settings); break;
         }
-        case '/api/ai/refresh': fail('Die KI wird in einem späteren Einrichtungsschritt aktiviert.', 409); break;
+        case '/api/ai/refresh': scheduleAnalysis(session); break;
         case '/api/profile':
           if (!Array.isArray(body.excluded) || body.excluded.some(category => !categories.includes(category))) fail('Ungültige Kategorien.');
           session.excluded = [...new Set(body.excluded)]; scheduleAnalysis(session); break;
@@ -187,6 +208,7 @@ const server = http.createServer(async (req, res) => {
         }
         default: fail('Endpunkt nicht gefunden.', 404);
       }
+      if (['/api/favorite', '/api/cart', '/api/cart/remove', '/api/checkout'].includes(url.pathname)) scheduleAnalysis(session);
       if (['/api/cart', '/api/cart/remove'].includes(url.pathname)) {
         for (const lineId of Object.keys(session.autoAdded)) if (!previousAutomatic.has(lineId)) recordTelemetry(session, { id: randomUUID(), type: 'auto_add', productId: lineId.split('@')[0] });
         for (const lineId of previousAutomatic) if (!session.autoAdded[lineId] && !session.cart[lineId]) recordTelemetry(session, { id: randomUUID(), type: 'auto_remove', productId: lineId.split('@')[0] });

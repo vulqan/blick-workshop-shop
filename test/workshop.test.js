@@ -78,7 +78,9 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
   async function request(client, endpoint, body, headers = {}) {
     const response = await fetch(`${base}/api/${endpoint}`, { method: body === undefined ? 'GET' : 'POST', headers: { Cookie: clients[client], ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const cookies = response.headers.getSetCookie();
-    if (cookies.length) clients[client] = cookies.map(value => value.split(';')[0]).join('; ');
+    const jar = new Map(clients[client].split('; ').filter(Boolean).map(item => item.split('=')));
+    for (const value of cookies) { const [key, content] = value.split(';')[0].split('='); if (content) jar.set(key, content); else jar.delete(key); }
+    clients[client] = [...jar].map(([key, value]) => `${key}=${value}`).join('; ');
     return { status: response.status, value: await response.json(), cookie: cookies.join('; ') };
   }
   await start();
@@ -94,7 +96,8 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert.equal((await request('b', 'state')).value.events.length, 0);
     assert.equal((await request('a', 'event', { productId: 'p13', type: 'detail' }, { Origin: 'https://unrelated.example' })).status, 403);
     assert.equal((await request('a', 'observe', { id: randomUUID(), productId: 'p13', type: 'auto_add' })).status, 400);
-    const forged = await request('a', 'settings', { ai: true }); assert.equal(forged.value.settings.ai, false);
+    const forged = await request('a', 'settings', { ai: true }); assert.equal(forged.status, 400);
+    assert.equal((await request('a', 'state')).value.settings.ai, false);
   });
   let roundId;
   await t.test('Admin-Anmeldung und öffentliche Berichte verraten keine Sitzungsschlüssel', async () => {
@@ -108,7 +111,7 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert(!JSON.stringify(overview).includes(clients.a.split('=')[1]));
     assert(!JSON.stringify(report).includes(clients.a.split('=')[1]));
   });
-  await t.test('Abschluss liefert genau eine Browserauswertung und löscht sofort aus Server und Admin', async () => {
+  await t.test('Abschluss löscht Rohdaten und behält nur die flüchtige Admin-Auswertung bis Rundenende', async () => {
     const participantId = (await request('a', 'state')).value.participant.id;
     const result = await request('a', 'participation/finish', {});
     assert.equal(result.status, 200);
@@ -119,10 +122,16 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert.equal((await request('a', 'report')).value, null);
     assert.equal((await request('a', 'cart', { productId: 'p13', delta: 1 })).status, 401);
     assert.equal((await request('a', 'participation/finish', {})).status, 401);
-    assert.equal((await request('admin', `admin/participant?id=${participantId}`)).status, 404);
+    const finished = (await request('admin', `admin/participant?id=${participantId}`)).value;
+    assert.equal(finished.rawDeleted, true); assert.deepEqual(finished.events, []); assert.deepEqual(finished.observations, []);
     const overview = (await request('admin', 'admin/overview')).value;
-    assert.equal(overview.participants.length, 1);
-    assert.equal(overview.summary.categories.find(item => item.category === 'Gaming').views, 0);
+    assert.equal(overview.participants.length, 2); assert.equal(overview.summary.completed, 1);
+    assert.equal(overview.summary.categories.find(item => item.category === 'Gaming').views, 1);
+    assert(!JSON.stringify(overview).includes('eraseToken'));
+    await request('stranger', 'participation/erase-completed', {});
+    assert.equal((await request('admin', `admin/participant?id=${participantId}`)).status, 200);
+    await request('a', 'participation/erase-completed', {});
+    assert.equal((await request('admin', `admin/participant?id=${participantId}`)).status, 404);
   });
   await t.test('Neue Runde trennt die Berichte und Löschen entfernt Profile dauerhaft', async () => {
     const created = await request('admin', 'admin/round/create', { name: 'Zweite Runde', budget: 5000, ownBudget: false, budgetMode: 'hard' });
@@ -131,14 +140,16 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 1);
     const old = (await request('admin', `admin/overview?round=${roundId}`)).value;
     const b = (await request('b', 'state')).value;
-    await request('admin', 'admin/participant/delete', { id: b.participant.id, roundId });
+    await request('b', 'participation/finish', {});
+    assert.equal((await request('admin', `admin/participant?id=${b.participant.id}`)).status, 200);
     assert.equal((await request('b', 'state')).value.participant, null);
     assert.equal((await request('b', 'event', { productId: 'p1', type: 'detail' })).status, 401);
-    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 0);
+    assert.equal((await request('admin', `admin/overview?round=${roundId}`)).value.participants.length, 1);
     assert.equal((await request('admin', 'admin/round/delete-data', { roundId, confirmation: 'wrong' })).status, 400);
     await request('admin', 'admin/round/delete-data', { roundId, confirmation: old.round.name });
     assert.equal((await request('a', 'state')).value.participant, null);
     const overview = (await request('admin', `admin/overview?round=${roundId}`)).value;
+    assert.equal((await request('admin', `admin/participant?id=${b.participant.id}`)).status, 404);
     assert.equal(overview.summary.participants, 0); assert.equal(overview.summary.adViews, 0); assert.equal(overview.round.open, false);
   });
   await t.test('Cookies sind sitzungsgebunden, Neustarts verlieren alle Profile und schreiben keine Datenbank', async () => {
