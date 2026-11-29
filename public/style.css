@@ -2158,3 +2158,37 @@ body.onboarding-open { overflow: hidden; }
 .onboarding-without-ai { display: block; margin: 12px 0 0 auto; min-height: 44px; }
 .onboarding-ai-choice { font-size: 14px; line-height: 1.45; }
 .ad-ai-state { font-size: 14px; }
+.selected-cart-items > h2, .automatic-cart-items h2 { font-size: 22px; margin: 0 0 12px; }
+.automatic-cart-items { margin-top: 36px; padding: 24px; background: var(--ground); border-left: 3px solid #819789; }
+.automatic-cart-items .section-head { align-items: flex-start; margin-bottom: 8px; }
+.automatic-cart-items .section-head p { font-size: 14px; line-height: 1.5; margin: 0; max-width: 48ch; }
+.automatic-cart-items .section-head button { flex-shrink: 0; font-size: 14px; }
+.automatic-cart-items .cart-row { grid-template-columns: 64px 1fr auto auto; gap: 16px; }
+.automatic-cart-items .cart-row img { width: 64px; height: 64px; }
+.recommendations .product-recommendations-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.compact-ad.image-ad { grid-template-columns: 140px minmax(0, 1fr); padding: 24px; gap: 24px; margin: 40px 0; min-height: 0; }
+.compact-ad .ad-image { width: 100%; height: 140px; min-height: 0; }
+.compact-ad .ad-image img { width: 100%; height: 100%; object-fit: cover; }
+.compact-ad .ad-copy { padding: 0; }
+.compact-ad .ad-copy h2 { font-size: 24px; margin: 8px 0; }
+.compact-ad .ad-copy p { font-size: 14px; }
+.compact-ad .ad-price { margin: 8px 0; }
+.compact-ad .ad-price .detail-price { font-size: 20px; }
+.compact-ad .ad-why { position: static; grid-column: 2; justify-self: start; }
+.pattern-reflection { margin-top: 14px; font-size: 14px; font-weight: 400; }
+.pattern-reflection summary { cursor: pointer; font-size: 13px; min-height: 32px; }
+.pattern-reflection p { max-width: 55ch; line-height: 1.5; margin: 8px 0 0; }
+.influence-report .report-facts small { display: block; color: var(--muted); font-weight: 400; font-size: 13px; margin-top: 5px; }
+@media (max-width: 700px) {
+  .automatic-cart-items { padding: 16px; }
+  .automatic-cart-items .section-head { flex-direction: column; gap: 12px; }
+  .automatic-cart-items .cart-row { grid-template-columns: 56px 1fr; gap: 12px; }
+  .automatic-cart-items .cart-row img { width: 56px; height: 56px; }
+  .automatic-cart-items .cart-row .quantity { grid-column: 2; }
+  .automatic-cart-items .cart-row > .price { grid-column: 2; text-align: left; }
+  .recommendations .product-recommendations-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compact-ad.image-ad { grid-template-columns: 90px minmax(0, 1fr); padding: 16px; gap: 16px; }
+  .compact-ad .ad-image { height: 100px; }
+  .compact-ad .ad-copy h2 { font-size: 20px; }
+  .compact-ad .ad-copy .primary { padding: 10px 12px; min-height: 44px; }
+}

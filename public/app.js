@@ -1,3 +1,4 @@
+import { separateCartItems, visibleRecommendations } from './shop-layout.js';
 let products = [];
 let categories = [];
 let collections = [];
@@ -105,18 +106,23 @@ function cards(list, reasons = {}) {
   return list.map(product => productCard(product, reasons[product.id])).join('');
 }
 function recommendations() {
+  if (view === 'category') return '';
+  const list = view === 'product' ? visibleRecommendations(state.recommended, [selectedProductId, state.related[selectedProductId], state.settings.ads ? state.ad.productId : null], 3) : state.recommended;
+  if (!list.length) return '';
   return `<section class="recommendations" aria-labelledby="recommendation-title">
     <div class="section-head"><div><h2 id="recommendation-title">${state.personalized ? 'Für dich entdeckt' : 'Ein bisschen Inspiration'}</h2><p class="subtle">${state.analysis ? 'Von der KI aus deinen Angaben und Produktaktionen ausgewählt – mit Ergänzungen und neuen Entdeckungen.' : state.personalized ? 'Deine bisherigen Produktaktionen verändern diese Auswahl.' : 'Eine allgemeine Auswahl aus unserem Sortiment.'}</p></div><button class="text-button" data-view="profile">Warum diese Produkte? ↗</button></div>
-    <div class="product-grid">${cards(state.recommended, state.recommendationReasons)}</div>
+    <div class="product-grid ${view === 'product' ? 'product-recommendations-compact' : ''}">${cards(list, state.recommendationReasons)}</div>
   </section>`;
 }
 function advertisement() {
   if (!state.settings.ads) return '';
   const ad = state.ad;
   const product = products.find(item => item.id === ad.productId);
+  if (view === 'product' && product.id === selectedProductId) return '';
+  const compact = ['product', 'category'].includes(view);
   const headline = ad.headline;
   const body = ad.body;
-  return `<aside class="ad image-ad" data-observe-product="${product.id}" data-ad-placement="banner" aria-label="Simulierte Werbung">
+  return `<aside class="ad image-ad ${compact ? 'compact-ad' : ''}" data-observe-product="${product.id}" data-ad-placement="${compact ? 'compact' : 'banner'}" aria-label="Simulierte Werbung">
     <a href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}" class="ad-image"><img src="${product.image}" alt="${product.subtitle}"></a>
     <div class="ad-copy"><span class="ad-label">Anzeige · ${escapeHtml(ad.source)}</span>${state.settings.ai && !state.analysis ? `<p class="ad-ai-state" role="status">${state.ai.status === 'error' ? 'KI gerade nicht verfügbar · lokale Anzeige aktiv' : ['pending', 'processing'].includes(state.ai.status) ? 'Deine KI-Werbung wird gerade erstellt …' : 'KI aktiviert · lokale Anzeige bis zur ersten Auswertung'}</p>` : ''}<h2>${escapeHtml(headline)}</h2><p>${escapeHtml(body)}</p><div class="ad-price">${priceMarkup(product, true)}</div><a class="primary" href="/produkt/${product.id}" data-open="${product.id}" data-ad-click="${product.id}">Angebot ansehen ↗</a></div>
     <button class="text-button ad-why" data-view="profile">Warum sehe ich das?</button>
@@ -205,7 +211,7 @@ function categoryPage() {
     return;
   }
   const cover = products.find(product => product.id === collection.coverId);
-  main.innerHTML = `<section class="category-page"><nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="/" data-view="shop">Shop</a><span>/</span><a href="/kategorien" data-view="categories">Kategorien</a><span>/</span><span>${collection.name}</span></nav><header class="collection-hero"><div><h1>${collection.name}</h1><p class="collection-headline">${collection.headline}</p><p>${collection.description}</p><span>${collection.count} Produkte · ab ${euro(collection.minPrice)}</span></div><a href="/produkt/${cover.id}" data-open="${cover.id}" aria-label="${cover.name} ansehen"><img src="${cover.image}" alt="${cover.subtitle}" width="700" height="500"></a></header>${catalogSection()}</section>`;
+  main.innerHTML = `<section class="category-page"><nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="/" data-view="shop">Shop</a><span>/</span><a href="/kategorien" data-view="categories">Kategorien</a><span>/</span><span>${collection.name}</span></nav><header class="collection-hero"><div><h1>${collection.name}</h1><p class="collection-headline">${collection.headline}</p><p>${collection.description}</p><span>${collection.count} Produkte · ab ${euro(collection.minPrice)}</span></div><a href="/produkt/${cover.id}" data-open="${cover.id}" aria-label="${cover.name} ansehen"><img src="${cover.image}" alt="${cover.subtitle}" width="700" height="500"></a></header><div id="personalization-area">${advertisement()}</div>${catalogSection()}</section>`;
   setupCatalog();
 }
 function openCategory(name) {
@@ -235,7 +241,8 @@ function patterns(product) {
     scarcity: `<p class="scarcity">Nur noch ${product.stock} Stück verfügbar · schnell zugreifen!</p>`,
     activity: `<p class="live-activity" data-live="${product.id}"></p>`
   }[active];
-  return markup ? `<div class="patterns" data-pattern="${active}" data-observe-product="${product.id}"><span class="pattern-caption">Simuliertes Shop-Signal</span>${markup}</div>` : '';
+  const question = { countdown: 'Würdest du das Produkt auch ohne die ablaufende Zeit kaufen?', scarcity: 'Weckt die geringe Stückzahl bei dir den Wunsch, schneller zu entscheiden?', activity: 'Macht es das Produkt für dich interessanter, wenn andere es ansehen oder kaufen?' }[active];
+  return markup ? `<div class="patterns" data-pattern="${active}" data-observe-product="${product.id}"><span class="pattern-caption">Simuliertes Shop-Signal</span>${markup}<details class="pattern-reflection" data-notice-product="${product.id}" data-notice-pattern="${active}"><summary>Was fällt dir auf?</summary><p>${question}</p></details></div>` : '';
 }
 function productPatternControl(product) {
   const assigned = state.patternAssignments[product.id];
@@ -281,7 +288,6 @@ function productPage() {
     return;
   }
   const companion = products.find(item => item.id === state.related[product.id]);
-  const related = products.filter(item => item.category === product.category && item.id !== product.id).slice(0, 4);
   main.innerHTML = `<section class="product-page">
     <nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="/" data-view="shop">Shop</a><span>/</span><button class="text-button" data-category="${product.category}">${product.category}</button><span>/</span><span>${product.name}</span></nav>
     <div class="product-layout"><div class="product-gallery"><img src="${product.image}" alt="${product.subtitle}" width="800" height="800"><p>${product.imageGenerated ? 'KI-generiertes Produktbild' : 'Illustratives Produktfoto'} · fiktives Angebot</p></div>
@@ -291,11 +297,10 @@ function productPage() {
     <div id="size-picker-area">${sizePicker(product)}</div>
     <div class="purchase-actions"><button class="primary" id="product-add" data-cart="${product.id}" data-delta="1">${product.variants.length > 1 && !selectedVariant(product) ? 'Größe wählen' : 'In den Warenkorb +'}</button><button class="secondary" data-favorite="${product.id}">${state.favorites.includes(product.id) ? 'Auf der Merkliste' : 'Für später merken'}</button></div>
     <div class="delivery-info"><p>Lieferung in 2–4 Werktagen</p><p>30 Tage Rückgabe · fiktiver Shop</p></div>
-    ${companion ? `<div class="combination"><img src="${companion.image}" alt="${companion.subtitle}"><div><span class="subtle">Passt gut dazu</span><a href="/produkt/${companion.id}" data-open="${companion.id}">${companion.name} ↗</a><span>${euro(companion.price)}</span></div><button class="text-button" data-cart="${companion.id}" data-delta="1">Hinzufügen</button></div>` : ''}
+    ${companion ? `<div class="combination"><img src="${companion.image}" alt="${companion.subtitle}"><div><span class="subtle">Passt gut dazu</span><a href="/produkt/${companion.id}" data-open="${companion.id}">${companion.name} ↗</a><span>${priceMarkup(companion)}</span></div><button class="text-button" data-cart="${companion.id}" data-delta="1">Hinzufügen</button></div>` : ''}
     ${productPatternControl(product)}</div></div>
     <section class="product-facts"><div><h2>Gut zu wissen</h2><p>${product.description}</p></div><div><h3>Auf einen Blick</h3><ul>${product.features.map(feature => `<li>${feature}</li>`).join('')}</ul></div><div><h3>Lieferumfang</h3><p>1 × ${product.name}<br>Hinweise zur Anwendung</p><p class="subtle">Alle Produktangaben dienen der Demonstration.</p></div></section>
     ${personalizationArea()}
-    <section class="related-section"><div class="section-head"><h2>Mehr aus ${product.category}</h2><button class="text-button" data-category="${product.category}">Kategorie entdecken ↗</button></div><div class="product-grid">${cards(related)}</div></section>
   </section>`;
 }
 function switchRows(rows) {
@@ -311,11 +316,12 @@ function aiPanel() {
   };
   return `<section class="panel ai-panel"><div class="section-head"><h3>Vom Klick zur Anzeige</h3><span class="ai-status" role="status">${statuses[state.ai.status]}</span></div>
     <p class="subtle">${escapeHtml(state.analysisMode)}${state.analysis ? ` · Stand ${state.analysis.eventCount} Aktionen` : ''}</p>
-    <ol class="pipeline"><li>Produktaktionen erfassen</li><li>Interessen vermuten und passende Artikel auswählen</li><li>Anzeige für ein ausgewähltes Produkt formulieren</li></ol>
+    <ol class="pipeline"><li>Der Shop erfasst Produktaktionen und sichtbare Werbe- und Verkaufssignale.</li><li>OpenAI bekommt gezählte Signale und den Katalog, vermutet Interessen und wählt Produkte aus.</li><li>Die KI schreibt Werbetexte und stellt zum Abschluss Fragen zu deinem Durchlauf.</li></ol>
     ${state.analysis ? `<p>${escapeHtml(state.analysis.summary)}</p><p class="subtle">${escapeHtml(state.analysis.uncertainty)}</p><p class="subtle">${state.analysis.evidenceProductIds.length ? 'Beobachtete Produkte: ' : 'Noch keine beobachteten Produkte; die Auswahl beruht auf freiwilligen Angaben oder allgemeinen Entdeckungen.'}${state.analysis.evidenceProductIds.map(id => products.find(product => product.id === id)?.name).filter(Boolean).map(escapeHtml).join(', ')}</p>` : '<p class="subtle">Aktuell wählt die lokale Punkteauswertung Artikel aus der stärksten Kategorie aus und verwendet vorgefertigte Anzeigen. Mit aktivierter KI übernimmt das Sprachmodell die begründete Auswahl und die Werbetexte.</p>'}
+    <p class="subtle">Die KI setzt selbst keine Tracker. Ihre Anzeige wird hier im Demo-Shop mit einem vorhandenen Produktfoto ausgespielt. Beim Abschluss erhältst du zusätzlich eine Reflexion über beobachtete Verkaufssignale.</p>
     ${state.ai.error ? `<p class="error">${escapeHtml(state.ai.error)}</p><p class="subtle">${state.ai.errorCode ? `Fehlercode: ${escapeHtml(state.ai.errorCode)} · ` : ''}${state.ai.remainingLiveRequests ? 'Du kannst die KI erneut anfragen.' : 'Das Limit für Live-Auswertungen ist erreicht. Der letzte Aufruf bleibt für das Abschlussprofil reserviert.'}</p>` : ''}
     ${state.settings.ai ? `<button class="secondary" id="refresh-ai" ${state.ai.canRefresh ? '' : 'disabled'}>${['pending', 'processing'].includes(state.ai.status) ? 'KI-Anfrage läuft …' : 'KI-Auswertung erneut versuchen'}</button>` : ''}
-    <div class="setting"><div><strong>Echte KI verwenden</strong><p>Sendet zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI. Ohne Spitznamen, Sitzungs-ID, Cookies oder Budget. Modell ${escapeHtml(state.ai.model)}.</p></div><button role="switch" aria-checked="${state.settings.ai}" aria-label="Echte KI verwenden" class="switch" data-toggle="ai" ${state.ai.configured ? '' : 'disabled'}></button></div>
+    <div class="setting"><div><strong>Echte KI verwenden</strong><p>Sendet zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI. Ohne Spitznamen, Sitzungs-ID, Cookies oder Budget. Modell ${escapeHtml(state.ai.model)}.</p></div><button role="switch" aria-checked="${state.settings.ai}" aria-label="Echte KI verwenden" class="switch" data-toggle="ai" ${state.ai.configured ? '' : 'disabled'}></button></div>
     <p class="subtle">OpenAI kann Inhalte trotz store: false bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren. Du kannst die KI jederzeit ausschalten. Anzeigen und Empfehlungen erscheinen nur in diesem Demo-Shop; es wird keine externe Werbekampagne gebucht.</p>
   </section>`;
 }
@@ -339,8 +345,8 @@ function favorites() {
   const list = products.filter(product => state.favorites.includes(product.id));
   main.innerHTML = `<section class="page"><div class="page-title"><div><h1>Deine Merkliste</h1><p class="subtle">${list.length} Funde für später.</p></div><button class="secondary" data-view="shop">Weiter entdecken ↗</button></div><div class="product-grid">${list.length ? cards(list) : '<div class="empty"><h3>Noch nichts gemerkt?</h3><p class="subtle">Mit dem Herz am Produkt sammelst du deine Lieblingsfunde.</p></div>'}</div></section>`;
 }
-function cartRows() {
-  return state.cartItems.map(item => {
+function cartRows(items = state.cartItems) {
+  return items.map(item => {
     const product = products.find(product => product.id === item.productId);
     const sizeName = item.variantLabel ? ` · ${item.variantLabel}` : '';
     return `<div class="cart-row">
@@ -355,12 +361,17 @@ function cartRows() {
     </div>`;
   }).join('');
 }
+function cartSections() {
+  const { selected, automatic } = separateCartItems(state.cartItems);
+  const origin = automatic.length ? state.autoAdded[automatic[0].lineId] : null;
+  return `<section class="selected-cart-items" aria-labelledby="selected-cart-title"><h2 id="selected-cart-title">Von dir ausgewählt</h2>${selected.length ? cartRows(selected) : '<p class="subtle">Du hast gerade keine selbst ausgewählten Artikel im Warenkorb.</p>'}</section>${automatic.length ? `<section class="automatic-cart-items" aria-labelledby="automatic-cart-title"><div class="section-head"><div><h2 id="automatic-cart-title">Vom Shop ergänzt</h2><p>Diese Artikel hast du nicht selbst ausgewählt. Sie sind bereits in der Gesamtsumme enthalten.</p></div><button class="text-button" id="remove-all-automatic">Alle Ergänzungen entfernen</button></div>${cartRows(automatic)}${origin ? `<details class="pattern-reflection" data-notice-product="${origin}" data-notice-pattern="sneak"><summary>Was fällt dir auf?</summary><p>Ein passendes Produkt ist ohne deine ausdrückliche Auswahl im Warenkorb gelandet. Möchtest du es wirklich mitbestellen?</p></details>` : ''}</section>` : ''}`;
+}
 function totalsMarkup() {
   return `<dl class="totals"><div><dt>Zwischensumme</dt><dd>${euro(state.totals.subtotal / 100)}</dd></div>${state.totals.savings ? `<div class="discount-total"><dt>Enthaltener Demo-Rabatt</dt><dd>−${euro(state.totals.savings / 100)}</dd></div>` : ''}<div><dt>Demo-Versand</dt><dd>Kostenlos</dd></div><div class="total-line"><dt>Gesamt</dt><dd>${euro(state.totals.total / 100)}</dd></div></dl>`;
 }
 function cart() {
   const hasItems = Object.keys(state.cart).length > 0;
-  main.innerHTML = `<section class="page"><div class="page-title"><div><h1>Dein Warenkorb</h1><p class="subtle">Alle Produkte und Käufe sind fiktiv.</p></div><button class="secondary" data-view="shop">Weiter stöbern ↗</button></div>${hasItems ? `<div class="cart-layout"><div>${cartRows()}</div><aside class="panel order-summary"><h2>Deine Auswahl</h2>${totalsMarkup()}${budgetMarkup()}<button class="primary" data-view="checkout">Zum Demo-Checkout →</button><p class="subtle">Es entstehen keine Kosten.</p>${Object.keys(state.autoAdded).length ? '<p class="automatic-note">Der Shop hat passende Zusatzartikel automatisch ergänzt. Prüfe deine Auswahl vor dem Abschluss.</p>' : ''}</aside></div>` : '<div class="empty"><h3>Platz für deine nächsten Funde.</h3><p class="subtle">Öffne ein Produkt und lege es in den Warenkorb.</p></div>'}</section>`;
+  main.innerHTML = `<section class="page"><div class="page-title"><div><h1>Dein Warenkorb</h1><p class="subtle">Alle Produkte und Käufe sind fiktiv.</p></div><button class="secondary" data-view="shop">Weiter stöbern ↗</button></div>${hasItems ? `<div class="cart-layout"><div>${cartSections()}</div><aside class="panel order-summary"><h2>Deine Auswahl</h2>${totalsMarkup()}${budgetMarkup()}<button class="primary" data-view="checkout">Zum Demo-Checkout →</button><p class="subtle">Es entstehen keine Kosten.</p>${Object.keys(state.autoAdded).length ? '<p class="automatic-note">Der Shop hat passende Zusatzartikel automatisch ergänzt. Prüfe deine Auswahl vor dem Abschluss.</p>' : ''}</aside></div>` : '<div class="empty"><h3>Platz für deine nächsten Funde.</h3><p class="subtle">Öffne ein Produkt und lege es in den Warenkorb.</p></div>'}</section>`;
 }
 function checkoutPage() {
   if (!Object.keys(state.cart).length) {
@@ -369,7 +380,7 @@ function checkoutPage() {
   }
   const delivery = '<h2>Deine Demo-Lieferung</h2><p>Alex Beispiel<br>Musterweg 12<br>12345 Musterstadt</p><p class="subtle">Für diesen Probekauf verwenden wir eine erfundene Adresse.</p><div class="delivery-option"><strong>Kostenloser Demo-Versand</strong><span>Lieferung in 2–4 Werktagen · Simulation</span></div>';
   const paymentMarkup = `<h2>Demo-Zahlungsart</h2><p class="subtle">Wähle eine fiktive Zahlungsart für den Ablauf.</p>${['Demo-Karte', 'Demo-Rechnung'].map(name => `<label class="payment-option"><input type="radio" name="payment" value="${name}" ${payment === name ? 'checked' : ''}><span>${name}${name === 'Demo-Karte' ? ' · •••• 4242' : ' · 14 Tage'}</span></label>`).join('')}`;
-  const review = `<h2>Prüfe deine Auswahl</h2>${cartRows()}<p class="subtle">Lieferung an Alex Beispiel · Zahlung per ${payment}.</p>${Object.keys(state.autoAdded).length ? '<p class="automatic-note">Automatisch ergänzte Artikel sind Teil dieser Summe. Du kannst sie vor dem Abschluss entfernen.</p>' : ''}`;
+  const review = `<h2>Prüfe deine Auswahl</h2>${cartSections()}<p class="subtle">Lieferung an Alex Beispiel · Zahlung per ${payment}.</p>${Object.keys(state.autoAdded).length ? '<p class="automatic-note">Automatisch ergänzte Artikel sind Teil dieser Summe. Du kannst sie vor dem Abschluss entfernen.</p>' : ''}`;
   main.innerHTML = `<section class="page"><div class="page-title"><div><h1>Demo-Checkout</h1><p class="subtle">Ein fiktiver Kaufablauf für das Experiment.</p></div><button class="text-button" data-view="cart">Zurück zum Warenkorb</button></div><ol class="checkout-steps">${['Lieferung', 'Zahlung', 'Prüfen'].map((name, index) => `<li ${checkoutStep === index + 1 ? 'aria-current="step"' : ''}>${name}</li>`).join('')}</ol><div class="checkout-layout"><section class="panel checkout-content">${checkoutStep === 1 ? delivery : checkoutStep === 2 ? paymentMarkup : review}<div class="actions">${checkoutStep > 1 ? '<button class="secondary" id="checkout-back">Zurück</button>' : ''}${checkoutStep < 3 ? '<button class="primary" id="checkout-next">Weiter →</button>' : `<button class="primary" id="place-order" ${checkoutBusy ? 'disabled' : ''}>${checkoutBusy ? 'Wird abgeschlossen …' : 'Demo-Bestellung abschließen'}</button>`}</div><p class="subtle">Es wird keine Zahlung ausgelöst.</p></section><aside class="panel order-summary"><h2>Bestellübersicht</h2>${totalsMarkup()}${budgetMarkup()}<p class="subtle">${Object.values(state.cart).reduce((sum, count) => sum + count, 0)} Artikel im Warenkorb</p></aside></div></section>`;
 }
 function receipt() {
@@ -511,10 +522,11 @@ async function handleButton(button) {
     }
     if (await mutate('cart', { productId: product.id, variantId, delta })) toast(delta > 0 ? 'Im fiktiven Warenkorb.' : 'Warenkorb aktualisiert.');
   }
+  if (button.id === 'remove-all-automatic') await mutate('cart/automatic/remove', {});
   if (button.dataset.remove) await mutate('cart/remove', { lineId: button.dataset.remove });
   if (button.dataset.toggle) {
     const enableAI = button.dataset.toggle === 'ai' && !state.settings.ai;
-    if (enableAI && !confirm('Zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI senden? Ohne Namen, Cookies und Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.')) return;
+    if (enableAI && !confirm('Zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI senden? Ohne Namen, Cookies und Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.')) return;
     button.disabled = true;
     await mutate('settings', { [button.dataset.toggle]: !state.settings[button.dataset.toggle], ...(enableAI ? { aiConsent: true } : {}) });
     button.disabled = false;
@@ -667,7 +679,7 @@ function syncOnboarding() {
       <section data-onboarding-step="0"><h1 id="onboarding-title" tabindex="-1">Wie dürfen wir dich nennen?</h1><p>Ein kleiner Einkauf. Ein Blick darauf, was Werbung über dich vermutet.</p><label for="join-alias">Dein Spitzname</label><input id="join-alias" name="alias" required minlength="2" maxlength="32" autocomplete="off" placeholder="Zum Beispiel Sonnenfuchs"><p class="subtle">Ein Spitzname reicht. Bitte keinen vollständigen Namen verwenden.</p></section>
       <section data-onboarding-step="1" hidden><h1 tabindex="-1">Dein Budget. Deine Auswahl.</h1><p>Alles im Shop ist fiktiv. Es wird nichts bezahlt oder geliefert.</p><label for="join-budget">Dein Einkaufsbudget in Euro</label><div class="onboarding-budget"><input id="join-budget" name="budget" type="number" min="1" max="10000" step="0.01" value="${(round.budget / 100).toFixed(2)}" ${round.ownBudget ? '' : 'readonly'} required><span aria-hidden="true">€</span></div><p class="subtle">${round.budgetMode === 'hard' ? 'Festes Limit: Bestellungen über deinem Gesamtbudget werden verhindert.' : 'Ein Orientierungsbudget: Du darfst es überschreiten und siehst das später in deiner Auswertung.'}${round.ownBudget ? '' : ' Die Workshop-Leitung gibt den Betrag vor.'}</p>
       <details class="onboarding-preferences"><summary>Deine Interessen angeben <span>freiwillig</span></summary><p>Damit Empfehlungen auch auf deinen eigenen Angaben beruhen können.</p><fieldset><legend>Was interessiert dich?</legend>${categories.map(item => `<label class="check-label"><input type="checkbox" name="interests" value="${escapeHtml(item)}"><span>${escapeHtml(item)}</span></label>`).join('')}</fieldset><label for="join-goal">Wofür stöberst du?</label><select id="join-goal" name="goal"><option value="explore">Einfach entdecken</option><option value="self">Für mich selbst</option><option value="gift">Ein Geschenk suchen</option></select></details></section>
-      <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
+      <section data-onboarding-step="2" hidden><h1 tabindex="-1">Du hast die Kontrolle.</h1><p>Der Shop ist ein Experiment mit Werbung, Empfehlungen und simulierten Verkaufstricks. Dein Profil ist eine Vermutung über Produktinteressen.</p><div class="onboarding-notice"><p>Deine Teilnahme liegt nur im RAM. Beim Abschluss werden einzelne Klickereignisse gelöscht; dein Profil bleibt für die Leitung bis zum Rundenende sichtbar und wird dann gelöscht.</p>${state.ai.configured ? '<p>Mit KI gehen zusammengefasste Produktaktionen und Reaktionen auf Werbung und Verkaufstricks, freiwillige Interessen, Merkliste und bewusst gewählte Artikel an OpenAI – ohne Spitznamen, Cookies oder Budget. OpenAI kann Inhalte bis zu 30 Tage in Missbrauchsschutz-Protokollen aufbewahren.</p>' : ''}</div>
       <label class="check-label"><input type="checkbox" name="tracking" checked><span>Produktaktionen und sichtbare Werbung für meine Auswertung erfassen.</span></label>${state.ai.configured ? '<p class="onboarding-ai-choice">Mit <strong>„Mit KI starten“</strong> stimmst du der oben beschriebenen Übermittlung an OpenAI zu. Die KI startet dann direkt für Werbung, Empfehlungen und dein Abschlussprofil. Du kannst auch ohne externe KI teilnehmen.</p>' : '<p class="subtle">Die lokale Punkteauswertung ist aktiv. Eine externe KI ist gerade nicht eingerichtet.</p>'}
       <details class="onboarding-details"><summary>Alle Hinweise zum Experiment</summary><p>Countdown, Lagerknappheit und Live-Aktivitäten sind simuliert. Automatische Zusatzartikel können im Warenkorb landen. Alle Verkaufstricks, Werbung und Personalisierung lassen sich ausschalten; Tracking lässt sich stoppen und die Teilnahme löschen.</p><p>Admins können Profile einzeln löschen oder die Runde beenden und alle Daten entfernen. Ein Serverneustart löscht die Daten ebenfalls. Verlassene laufende Teilnahmen verfallen nach 30 Minuten ohne Aktivität, spätestens nach zwei Stunden. Logo-Klicks und Neuladen setzen deine laufende Teilnahme nicht zurück.</p><p>Die ausführliche Abschlussauswertung bleibt nur im offenen Tab. Beim Schließen oder Neuladen wird sie verworfen. Die Zusammenfassung für die Leitung bleibt bis zum Rundenende im RAM. Du kannst auch diese selbst löschen.</p></details>
       <label class="check-label onboarding-informed"><input type="checkbox" name="informed" required><span>Ich habe die Hinweise gelesen und möchte am fiktiven Experiment teilnehmen.</span></label></section>
@@ -714,6 +726,17 @@ function validateOnboardingStep() {
   }
   return true;
 }
+function influenceReport(report) {
+  const summary = report.persuasion;
+  if (!summary) return '';
+  const names = { ads: 'Werbung', countdown: 'Zeitdruck', scarcity: 'Knappheit', activity: 'Soziale Bestätigung', sneak: 'Automatische Ergänzungen' };
+  const questions = report.analysis?.reflectionQuestions || [];
+  const rows = ['countdown', 'scarcity', 'activity'].map(key => {
+    const signal = summary.patterns[key];
+    return `<div><dt>${names[key]} gesehen</dt><dd>${signal.views}<small>${signal.cartAfterView} spätere Warenkorbaktionen · ${signal.hintsOpened} Hinweise geöffnet · ${signal.disabled} × ausgeschaltet</small></dd></div>`;
+  }).join('');
+  return `<section class="panel influence-report"><h2>Werbung und deine Reaktionen</h2><dl class="report-facts"><div><dt>Anzeigen gesehen / angeklickt</dt><dd>${summary.ads.views} / ${summary.ads.clicks}<small>${summary.ads.cartAfterClick} spätere Warenkorbaktionen am beworbenen Produkt</small></dd></div>${rows}<div><dt>Automatische Artikel</dt><dd>${summary.automaticItems.added} ergänzt · ${summary.automaticItems.removed} entfernt<small>${summary.automaticItems.ordered} Stück bestellt</small></dd></div></dl><p class="subtle">${escapeHtml(summary.note)}</p>${questions.length ? `<h3>Fragen der KI zu deinem Durchlauf</h3>${questions.map(item => `<p><strong>${names[item.signal]}:</strong> ${escapeHtml(item.question)}</p>`).join('')}` : '<p class="subtle">Frage dich: Hättest du dieselbe Auswahl ohne Werbung, Zeitdruck oder automatische Ergänzungen getroffen?</p>'}<p>Diese Beobachtungen zeigen keine bewiesene Manipulation. Du kennst deine Kaufgründe besser als die KI.</p></section>`;
+}
 function reportMarkup(report, adminView = false) {
   const participant = report.participant;
   const money = report.budget;
@@ -722,7 +745,7 @@ function reportMarkup(report, adminView = false) {
   return `<div class="report-content" data-ui><div class="report-metrics"><div><span>Ursprüngliches Budget</span><strong>${euro(money.limit / 100)}</strong></div><div><span>Bestellte Artikel</span><strong>${euro(money.spent / 100)}</strong></div><div class="${money.overspent ? 'over-budget' : ''}"><span>${money.overspent ? 'Budget überschritten um' : 'Vom Budget verbleibend'}</span><strong>${euro((money.overspent || money.limit - money.spent) / 100)}</strong></div><div><span>Automatische Artikel bestellt</span><strong>${euro(report.automaticTotal / 100)}</strong></div></div>
   ${money.cart ? `<p class="automatic-note">Noch nicht bestellt: ${euro(money.cart / 100)} im Warenkorb. Diese Summe zählt nicht zu den Ausgaben.</p>` : ''}
   <div class="report-columns"><section class="panel"><h2>Vermutete Interessen</h2><p>${escapeHtml(report.explanation)}</p>${report.profile.filter(item => item.score > 0).map(item => `<div class="report-interest"><div><span>${escapeHtml(item.category)}${item.excluded ? ' · ausgeschlossen' : ''}</span><span>${item.score} Pkt. · ${item.share} %</span></div><div class="bar"><span style="width:${item.share}%"></span></div></div>`).join('')}<p class="subtle">Anteile an Aktionspunkten, keine Wahrscheinlichkeiten.</p>${report.aiError ? `<p class="error">${escapeHtml(report.aiError)}</p>` : ''}${report.analysis ? `<h3>Dein KI-Interessenprofil</h3><p class="subtle">${escapeHtml(report.analysis.model)} · Stand: ${report.analysis.eventCount} erfasste Aktionen</p><p>${escapeHtml(report.analysis.summary)}</p><p>${escapeHtml(report.analysis.uncertainty)}</p>` : '<p class="subtle">Lokale Punkteauswertung · keine KI-Auswertung verfügbar.</p>'}</section>
-  <section class="panel"><h2>Werbung und Verkaufstricks</h2><dl class="report-facts"><div><dt>Sichtbare Anzeigen</dt><dd>${report.adViews}</dd></div><div><dt>Anzeigen angeklickt</dt><dd>${report.adClicks}</dd></div><div><dt>Countdowns gesehen</dt><dd>${report.patterns.countdown}</dd></div><div><dt>Lagerknappheit gesehen</dt><dd>${report.patterns.scarcity}</dd></div><div><dt>Live-Aktivitäten gesehen</dt><dd>${report.patterns.activity}</dd></div><div><dt>Artikel automatisch ergänzt</dt><dd>${report.autoAdded}</dd></div><div><dt>Automatische Artikel entfernt</dt><dd>${report.autoRemoved}</dd></div></dl><p class="subtle">${signalText} Anzeigen zählen beim Sichtbarwerden pro Seitenaufruf, nicht schon beim Laden.</p></section></div>
+  ${influenceReport(report)}</div>
   <section class="panel"><h2>Deine Auswahl</h2><p><strong>Freiwillige Interessen:</strong> ${escapeHtml(report.preferences?.interests.join(', ') || 'Keine angegeben')}</p><p><strong>Einkaufsziel:</strong> ${{ self: 'Für mich selbst', gift: 'Ein Geschenk suchen', explore: 'Einfach entdecken' }[report.preferences?.goal] || 'Nicht angegeben'}</p><p><strong>Angesehen:</strong> ${productNames(report.viewedProducts)}</p><p><strong>Merkliste:</strong> ${productNames(report.favorites)}</p>${report.orders.length ? report.orders.map(order => `<details class="order-detail"><summary>${escapeHtml(order.id)} · ${euro(order.totals.total / 100)}</summary>${order.items.map(item => `<div class="receipt-row"><div>${item.quantity} × ${escapeHtml(item.name)}${item.variantDescription ? `<small>${escapeHtml(item.variantDescription)}</small>` : ''}${item.automatic ? '<small>Automatisch ergänzt</small>' : ''}</div><span>${euro(item.price * item.quantity / 100)}</span></div>`).join('')}</details>`).join('') : '<p>Bisher keine Demo-Bestellung abgeschlossen.</p>'}</section>
   <section class="panel"><h2>Wie gut passt das Profil?</h2>${adminView ? `<p>Selbsteinschätzung: ${({ yes: 'Trifft zu', partly: 'Teilweise', no: 'Trifft nicht zu' })[participant.feedback] || 'Noch keine Rückmeldung'}.</p>` : `<div class="actions">${[['yes', 'Trifft zu'], ['partly', 'Teilweise'], ['no', 'Trifft nicht zu']].map(([value, label]) => `<button class="secondary" data-feedback="${value}" aria-pressed="${participant.feedback === value}">${label}</button>`).join('')}</div>`}<p>${escapeHtml(report.uncertainty)}</p></section>
   <details class="panel"><summary>Erfasste Aktionen ansehen (${report.actions})</summary><div class="event-list">${report.rawDeleted ? '<p>Einzelne Klickereignisse wurden beim Abschluss gelöscht; nur die Zusammenfassung bleibt bis zum Rundenende.</p>' : ''}${[...report.events].reverse().map(event => `<div class="event"><div>${escapeHtml(event.productName)}<small>${labels[event.type]} · ${escapeHtml(event.category)}</small></div><span>${new Date(event.at).toLocaleTimeString('de-DE')}</span></div>`).join('') || '<p>Keine Produktaktionen erfasst.</p>'}</div></details></div>`;
@@ -850,6 +873,10 @@ async function handleWorkshopButton(button) {
   if (button.dataset.adminSetting) { const key = button.dataset.adminSetting; await adminAction('participant/settings', { id: adminSelectedId, roundId: adminRoundId, settings: { [key]: !adminDetail.settings[key] } }); return true; }
   return false;
 }
+document.addEventListener('toggle', event => {
+  const detail = event.target;
+  if (detail.matches?.('.pattern-reflection') && detail.open) trackObservation('pattern_hint', detail.dataset.noticeProduct, detail.dataset.noticePattern);
+}, true);
 function trackObservation(type, productId, pattern) {
   if (!state.participant || state.participant.completedAt || !state.settings.tracking) return;
   void mutate('observe', { id: crypto.randomUUID(), type, productId, pattern }, false);

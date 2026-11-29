@@ -1,3 +1,4 @@
+import { persuasionSummary } from './signals.js';
 import { aiConfigured } from './ai.js';
 import { randomUUID } from 'node:crypto';
 import { products, categories } from './catalog.js';
@@ -38,14 +39,15 @@ export function budgetStatus(session) {
 }
 export function recordTelemetry(session, body) {
   if (!session.settings.tracking || session.participant?.completedAt) return;
-  const types = ['ad_view', 'ad_click', 'pattern_view', 'auto_add', 'auto_remove'];
+  const types = ['ad_view', 'ad_click', 'pattern_view', 'auto_add', 'auto_remove', 'pattern_hint', 'pattern_disable'];
   const product = products.find(product => product.id === body.productId);
   if (!product || !types.includes(body.type) || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id)) throw failure('Ungültiges Beobachtungsereignis.');
   if (body.type === 'pattern_view' && (!['countdown', 'scarcity', 'activity'].includes(body.pattern) || patternFor(session, product.id) !== body.pattern)) return;
+  if (['pattern_hint', 'pattern_disable'].includes(body.type) && (!['countdown', 'scarcity', 'activity', 'sneak'].includes(body.pattern) || session.patternAssignments[product.id] !== body.pattern)) throw failure('Ungültiger Pattern-Hinweis.');
   if (body.type.startsWith('ad_') && !session.settings.ads) return;
   session.telemetry ||= [];
   if (session.telemetry.length >= 10000 || session.telemetry.some(item => item.id === body.id)) return;
-  session.telemetry.push({ id: body.id, type: body.type, productId: product.id, productName: product.name, category: product.category, pattern: body.pattern || null, at: new Date().toISOString() });
+  session.telemetry.push({ id: body.id, type: body.type, productId: product.id, productName: product.name, category: product.category, pattern: body.type.startsWith('pattern_') ? body.pattern : null, at: new Date().toISOString() });
 }
 export function personalReport(session) {
   const orders = ordersFor(session);
@@ -57,7 +59,7 @@ export function personalReport(session) {
   return {
     participant: session.participant, settings: session.settings, budget: budgetStatus(session),
     actions: session.events.length, viewedProducts: [...new Set(views.map(event => event.productId))], favorites: session.favorites,
-    profile: interests, orders, automaticTotal,
+    profile: interests, orders, automaticTotal, persuasion: persuasionSummary(session),
     adViews: count('ad_view'), adClicks: count('ad_click'), autoAdded: count('auto_add'), autoRemoved: count('auto_remove'),
     patterns: Object.fromEntries(['countdown', 'scarcity', 'activity'].map(pattern => [pattern, observations.filter(event => event.type === 'pattern_view' && event.pattern === pattern).length])),
     categoryViews: Object.fromEntries(categories.map(category => [category, views.filter(event => event.category === category).length])),

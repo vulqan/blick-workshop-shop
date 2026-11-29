@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { WorkshopStore, inactivityLimit, participationLimit } from '../storage.js';
 import { joinRound, budgetStatus, personalReport, aggregateReports, recordTelemetry } from '../workshop.js';
-import { products } from '../catalog.js';
+import { products, companionFor } from '../catalog.js';
 import { changeCart, checkout } from '../experiment.js';
 
 const round = { id: randomUUID(), name: 'Budgetexperiment', open: true, budget: 10000, budgetMode: 'hard', ownBudget: false, settings: { techniques: false } };
@@ -98,6 +98,22 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     assert.equal((await request('a', 'observe', { id: randomUUID(), productId: 'p13', type: 'auto_add' })).status, 400);
     const forged = await request('a', 'settings', { ai: true }); assert.equal(forged.status, 400);
     assert.equal((await request('a', 'state')).value.settings.ai, false);
+  });
+  await t.test('Automatische Ergänzungen können gemeinsam entfernt werden, eigene Artikel bleiben erhalten', async () => {
+    const joined = await request('stranger', 'participation/join', { alias: 'Zusatztest', budget: 10000, informed: true });
+    const candidate = products.find(product => joined.value.patternAssignments[product.id] === 'sneak' && product.variants.length <= 1 && companionFor(product.id)?.variants.length <= 1);
+    assert(candidate);
+    const added = await request('stranger', 'cart', { productId: candidate.id, delta: 1, variantId: candidate.variants[0]?.id });
+    assert.equal(Object.keys(added.value.autoAdded).length, 1);
+    const removed = await request('stranger', 'cart/automatic/remove', {});
+    assert.deepEqual(removed.value.autoAdded, {});
+    assert.equal(removed.value.cartItems.length, 1);
+    assert.equal(removed.value.cartItems[0].productId, candidate.id);
+    assert.equal(removed.value.cartItems[0].automatic, false);
+    const report = (await request('stranger', 'report')).value;
+    assert.equal(report.persuasion.automaticItems.added, 1);
+    assert.equal(report.persuasion.automaticItems.removed, 1);
+    await request('stranger', 'participation/delete', {});
   });
   let roundId;
   await t.test('Admin-Anmeldung und öffentliche Berichte verraten keine Sitzungsschlüssel', async () => {

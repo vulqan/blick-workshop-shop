@@ -21,7 +21,7 @@ function response() {
       status: 'completed',
       output: [{ content: [{ type: 'output_text', text: JSON.stringify({
         summary: 'Gaming könnte dich interessieren.', uncertainty: 'Bisher gibt es wenige Signale.',
-        evidenceProductIds: ['p13'],
+        evidenceProductIds: ['p13'], reflectionQuestions: [],
         recommendations: ['p14', 'p15', 'p16', 'p31'].map(productId => ({ productId, reason: 'Eine mögliche Ergänzung.' })),
         ad: { productId: 'p14', headline: 'Key Play', body: 'Für dein Setup.', persuasiveHeadline: 'Dein neuer Fund', persuasiveBody: 'Entdecke Key Play.' }
       }) }] }]

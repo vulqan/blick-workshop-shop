@@ -166,7 +166,7 @@ const server = http.createServer(async (req, res) => {
           if (!product || !Object.hasOwn(weights, body.type)) fail('Unbekanntes Produkt oder unbekannte Aktion.');
           recordEvent(session, body.type, product); break;
         case '/api/observe':
-          if (!['ad_view', 'ad_click', 'pattern_view'].includes(body.type)) fail('Ungültiges Beobachtungsereignis.');
+          if (!['ad_view', 'ad_click', 'pattern_view', 'pattern_hint'].includes(body.type)) fail('Ungültiges Beobachtungsereignis.');
           recordTelemetry(session, body); break;
         case '/api/favorite': {
           if (!product) fail('Unbekanntes Produkt.');
@@ -182,12 +182,16 @@ const server = http.createServer(async (req, res) => {
           if (!items.length) fail('Warenkorbartikel nicht gefunden.');
           for (const item of items) removeCartItem(session, item.lineId); break;
         }
+        case '/api/cart/automatic/remove':
+          for (const lineId of Object.keys(session.autoAdded)) removeCartItem(session, lineId); break;
         case '/api/cart/variant':
           if (typeof body.lineId !== 'string' || typeof body.variantId !== 'string') fail('Ungültige Größenauswahl.');
           changeCartVariant(session, body.lineId, body.variantId); break;
         case '/api/pattern':
           if (!product || typeof body.enabled !== 'boolean') fail('Ungültige Pattern-Einstellung.');
-          setProductPattern(session, product.id, body.enabled); break;
+          setProductPattern(session, product.id, body.enabled);
+          if (!body.enabled) recordTelemetry(session, { id: randomUUID(), type: 'pattern_disable', productId: product.id, pattern: session.patternAssignments[product.id] });
+          break;
         case '/api/settings': {
           const settings = { ...body };
           if (settings.ai === true && !session.aiConsent) {
@@ -208,11 +212,12 @@ const server = http.createServer(async (req, res) => {
         }
         default: fail('Endpunkt nicht gefunden.', 404);
       }
-      if (['/api/favorite', '/api/cart', '/api/cart/remove', '/api/checkout'].includes(url.pathname)) scheduleAnalysis(session);
-      if (['/api/cart', '/api/cart/remove'].includes(url.pathname)) {
+
+      if (['/api/cart', '/api/cart/remove', '/api/cart/automatic/remove', '/api/pattern', '/api/settings'].includes(url.pathname)) {
         for (const lineId of Object.keys(session.autoAdded)) if (!previousAutomatic.has(lineId)) recordTelemetry(session, { id: randomUUID(), type: 'auto_add', productId: lineId.split('@')[0] });
         for (const lineId of previousAutomatic) if (!session.autoAdded[lineId] && !session.cart[lineId]) recordTelemetry(session, { id: randomUUID(), type: 'auto_remove', productId: lineId.split('@')[0] });
       }
+      if (['/api/favorite', '/api/cart', '/api/cart/remove', '/api/cart/automatic/remove', '/api/checkout', '/api/pattern', '/api/observe'].includes(url.pathname)) scheduleAnalysis(session);
       store.save(session);
       return json(res, 200, ownState(session));
     }

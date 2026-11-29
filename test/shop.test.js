@@ -21,7 +21,7 @@ function observedSession() {
 function modelOutput() {
   return {
     summary: 'Gaming könnte ein Interesse sein.', uncertainty: 'Ein Klick kann auch Neugier bedeuten.',
-    evidenceProductIds: ['p13'],
+    evidenceProductIds: ['p13'], reflectionQuestions: [],
     recommendations: ['p14', 'p15', 'p16', 'p31'].map(productId => ({ productId, reason: 'Ergänzt das angesehene Gaming-Zubehör.' })),
     ad: { productId: 'p14', headline: 'Key Play entdecken', body: 'Eine Tastatur für dein Setup.', persuasiveHeadline: 'Dein Setup wartet.', persuasiveBody: 'Entdecke eine passende Ergänzung.' }
   };
