@@ -84,17 +84,20 @@ test('Mehrpersonen-HTTP-Ablauf: Zugriffsschutz, einmalige Abschlussauswertung, R
     return { status: response.status, value: await response.json(), cookie: cookies.join('; ') };
   }
   await start();
-  await t.test('Missionsvorschau bleibt beim Neuladen gleich und wird bis zum Abschluss übernommen', async () => {
-    const preview = (await request('stranger', 'state')).value.mission;
-    assert(preview?.id);
-    assert.deepEqual((await request('stranger', 'state')).value.mission, preview);
-    const joined = await request('stranger', 'participation/join', { alias: 'Missionsprobe', budget: 10000, informed: true, missionId: 'forged' });
-    assert.deepEqual(joined.value.participant.mission, preview);
-    assert.deepEqual((await request('stranger', 'state')).value.mission, preview);
+  await t.test('Die externe Workshop-Aufgabe erzeugt keine Mission oder Interessen im Shop', async () => {
+    const preview = (await request('stranger', 'state')).value;
+    assert.equal(Object.hasOwn(preview, 'mission'), false);
+    const joined = await request('stranger', 'participation/join', { alias: 'Aufgabenprobe', budget: 10000, informed: true, missionId: 'forged', mission: { title: 'Fremde Aufgabe' } });
+    assert.equal(joined.status, 200);
+    assert.equal(Object.hasOwn(joined.value.participant, 'mission'), false);
+    assert.equal(joined.value.personalized, false);
+    assert(joined.value.profile.every(item => item.score === 0));
     const finished = await request('stranger', 'participation/finish', {});
-    assert.deepEqual(finished.value.report.participant.mission, preview);
+    assert.equal(Object.hasOwn(finished.value.report.participant, 'mission'), false);
+    assert(!finished.value.report.analysis.summary.includes('Fremde Aufgabe'));
     await request('stranger', 'participation/erase-completed', {});
   });
+
   await t.test('Anonyme und Teilnehmende können keine fremden Profile abrufen', async () => {
     assert.equal((await request('stranger', 'admin/overview')).status, 401);
     assert.equal((await request('stranger', 'cart', { productId: 'p1', delta: 1 })).status, 401);

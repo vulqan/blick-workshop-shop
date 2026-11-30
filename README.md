@@ -1,6 +1,6 @@
 # BLICK — Workshop-Shop für Tracking und Werbung
 
-BLICK ist ein Lernshop mit 90 fiktiven Produkten aus neun Kategorien, zufälligen Einkaufsmissionen, Budget, persönlichen Interessenprofilen und einer gemeinsamen Admin-Auswertung.
+BLICK ist ein Lernshop mit 90 fiktiven Produkten aus neun Kategorien, Budget, persönlichen Interessenprofilen und einer gemeinsamen Admin-Auswertung.
 
 ## Starten
 
@@ -20,7 +20,7 @@ Shop: http://127.0.0.1:3000 · Verwaltung: http://127.0.0.1:3000/admin
 
 Während der Teilnahme werden keine Daten an OpenAI gesendet. Werbung, Empfehlungen, Interessenprofile und Reflexionsfragen werden auf dem Shop-Server berechnet. Beim Hosting ist das der Render-Server, nicht ausschließlich der Browser. Auch ein hinterlegter API-Schlüssel aktiviert keine externe Analyse.
 
-Die Auswahl berücksichtigt erfasste Produktaktionen, freiwillig angegebene Kategorien, Merkliste, bewusst gewählte Warenkorbartikel und bewusst bestellte Produkte. Automatisch ergänzte Artikel gelten nicht als Interessenbeleg. Eine zufällige Mission kann anfangs Vorschläge liefern; sie zählt nicht als persönliches Interesse.
+Die Auswahl berücksichtigt erfasste Produktaktionen, freiwillig angegebene Kategorien, Merkliste, bewusst gewählte Warenkorbartikel und bewusst bestellte Produkte. Automatisch ergänzte Artikel gelten nicht als Interessenbeleg. Ohne erfasste Signale startet der Shop mit einer allgemeinen Auswahl. Die gemeinsame Aufgabe wird auf der Workshop-Folie erklärt und nicht im Shop zufällig zugeteilt.
 
 | Signal | Punkte |
 | --- | --- |
@@ -39,7 +39,7 @@ Die lokale Auswertung beschreibt Schwerpunkte und Unsicherheit. Sie behauptet ke
 
 Der Shop funktioniert vollständig mit vorhandenen Werbetexten. Optional kann ein Admin unter „Werbetexte vor dem Workshop vorbereiten“ neue Texte erzeugen lassen. Dafür müssen sämtliche laufenden und abgeschlossenen Teilnahmen aller Runden gelöscht sein. Während der Vorbereitung können keine neuen Teilnahmen starten.
 
-Diese einzige externe Funktion sendet ausschließlich den festen fiktiven Katalog mit Produkt-ID, Name, Kurzbeschreibung und Kategorie an OpenAI. Sie sendet keine Namen, Missionszuordnungen, Klicks, Budgets, Cookies, Warenkörbe oder Profile. Das Modell erstellt 90 allgemeine Produkttexte und fünf allgemeine Reflexionsfragen; die spätere Auswahl erfolgt ausschließlich lokal. Die Oberfläche unterscheidet vorbereitete KI-Texte und vorhandene Texte. Das persönliche Profil bleibt in beiden Fällen eine lokale Regel-Auswertung.
+Diese einzige externe Funktion sendet ausschließlich den festen fiktiven Katalog mit Produkt-ID, Name, Kurzbeschreibung und Kategorie an OpenAI. Sie sendet keine Namen, Klicks, Budgets, Cookies, Warenkörbe oder Profile. Das Modell erstellt 90 allgemeine Produkttexte und fünf allgemeine Reflexionsfragen; die spätere Auswahl erfolgt ausschließlich lokal. Die Oberfläche unterscheidet vorbereitete KI-Texte und vorhandene Texte. Das persönliche Profil bleibt in beiden Fällen eine lokale Regel-Auswertung.
 
 Optional in Render unter Environment hinterlegen:
 
@@ -54,7 +54,7 @@ Die Vorbereitung erfolgt nur durch bewussten Admin-Klick, höchstens zweimal pro
 
 ## Shop und Ablauf
 
-Der Einstieg ist ein kompakter dreistufiger Dialog über dem unscharfen Shop: Spitzname mit zufälliger Mission, Budget mit freiwilligen Interessen, Hinweise und Tracking-Auswahl. Die Mission bleibt beim Neuladen und Navigieren erhalten und kann im Shop erneut geöffnet werden. Der Logo-Klick beendet keine Teilnahme.
+Der Einstieg ist ein kompakter dreistufiger Dialog über dem unscharfen Shop: Spitzname, Budget mit freiwilligen Interessen, Hinweise und Tracking-Auswahl. Die Aufgabe kommt von der Workshop-Leitung; der Shop vergibt keine eigene Mission. Der Logo-Klick beendet keine Teilnahme.
 
 Startseite, Kategorieübersicht und neun eigene Kategorieseiten bieten Suche, Sortierung und verlinkte Produkte. Das Anzeigenkarussell besitzt Vor/Zurück und Pause; es pausiert bei Hover, Tastaturfokus und verborgenem Tab. Produktseiten zeigen Foto, Beschreibung, Preise, passende Größen, Merkliste und Warenkorb. Caps verwenden One Size, Kleidung XS–XL, Schuhe EU/UK/US mit Größentabelle. Varianten bleiben im Warenkorb getrennt und können geändert werden.
 
@@ -73,13 +73,13 @@ Automatische Artikel stehen im Warenkorb und in der Checkout-Prüfung separat un
 
 Tracking, Personalisierung, Werbung und Dark Patterns lassen sich unabhängig abschalten. Zusätzlich sind einzelne Tricktypen und Beispiele pro Produkt deaktivierbar. Ausgeschlossene Kategorien erscheinen nicht in Empfehlungen; sind alle ausgeschlossen, erscheint keine personalisierte Anzeige.
 
-Der fiktive Checkout umfasst Lieferung, Zahlung und Prüfung. Er verwendet keine echten Zahlungs- oder Adressdaten. Preise und Budget werden serverseitig geprüft; veraltete Preise erfordern eine erneute Prüfung. Ein wiederholter Abschluss erzeugt keine doppelte Bestellung. Am Ende werden Mission, bewusste Käufe, automatische Ergänzungen, Beobachtungen und das individuelle lokale Profil gegenübergestellt. Admins sehen einzelne laufende und abgeschlossene Profile sowie gemeinsame Kennzahlen.
+Der fiktive Checkout umfasst Lieferung, Zahlung und Prüfung. Er verwendet keine echten Zahlungs- oder Adressdaten. Preise und Budget werden serverseitig geprüft; veraltete Preise erfordern eine erneute Prüfung. Ein wiederholter Abschluss erzeugt keine doppelte Bestellung. Am Ende werden bewusste Käufe, automatische Ergänzungen, Beobachtungen und das individuelle lokale Profil gegenübergestellt. Admins sehen einzelne laufende und abgeschlossene Profile sowie gemeinsame Kennzahlen.
 
 ## Interaktiver Interessenrückblick
 
 Im laufenden Profil und beim Abschluss führt ein dreiteiliger Rückblick durch Fokus, erfasste Spur und eigene Reflexion. Animierte Balken zeigen die tatsächlichen Punkteanteile; Produktbilder stammen ausschließlich aus vorhandenen Interessenbelegen. Kapitel und aufdeckbare Fragen lassen sich mit Maus, Touch und Tastatur bedienen. Bei reduzierter Bewegung entfallen sämtliche Animationen dieses Bereichs. Es gibt keine künstliche Wartezeit, Tonspur oder zusätzliche Datenerfassung.
 
-Die detaillierten Zahlen, Mission, Bestellungen und Erklärungen bleiben aufklappbar. Im laufenden Profil sind Kategorien dort weiterhin korrigierbar; die Admin-Einzelberichte behalten ihre vollständige Darstellung. Desktop und 390-Pixel-Ansicht sowie Kapitelwechsel, Fragen und Abschluss wurden im Browser geprüft.
+Die detaillierten Zahlen, Bestellungen und Erklärungen bleiben aufklappbar. Im laufenden Profil sind Kategorien dort weiterhin korrigierbar; die Admin-Einzelberichte behalten ihre vollständige Darstellung. Desktop und 390-Pixel-Ansicht sowie Kapitelwechsel, Fragen und Abschluss wurden im Browser geprüft.
 
 ## Daten nur im Arbeitsspeicher
 
@@ -109,7 +109,7 @@ npm run check
 npm test
 ```
 
-54 Tests prüfen unter anderem Preisberechnung, Größen, Checkout, Missionen, Profiltrennung, RAM-Löschung, Admin-Schutz und die externe Datengrenze. Ein vollständiger HTTP-Durchlauf mit abgefangenem Netzwerk beweist: Teilnahme, Werbung, Kauf und Auswertung lösen keine externe Anfrage aus. Eine ausdrücklich gestartete Admin-Vorbereitung sendet ausschließlich die erlaubten statischen Katalogfelder. Ein Lasttest mit einer ganzen Workshop-Gruppe steht aus.
+51 Tests prüfen unter anderem Preisberechnung, Größen, Checkout, Teilnahme ohne Missionszuweisung, Profiltrennung, RAM-Löschung, Admin-Schutz und die externe Datengrenze. Ein vollständiger HTTP-Durchlauf mit abgefangenem Netzwerk beweist: Teilnahme, Werbung, Kauf und Auswertung lösen keine externe Anfrage aus. Eine ausdrücklich gestartete Admin-Vorbereitung sendet ausschließlich die erlaubten statischen Katalogfelder. Ein Lasttest mit einer ganzen Workshop-Gruppe steht aus.
 
 | Datei | Aufgabe |
 | --- | --- |
@@ -118,7 +118,7 @@ npm test
 | `ad-content.js` | Vorhandene Texte und optionale isolierte Katalogvorbereitung |
 | `ai.js` | Kompatibilität für ausschließlich lokale Sitzungsanalyse |
 | `experiment.js`, `pricing.js` | Warenkorb, Preise, Verkaufstricks und Checkout |
-| `workshop.js`, `storage.js`, `missions.js`, `signals.js` | RAM-Teilnahmen, Missionen, Beobachtungen und Berichte |
+| `workshop.js`, `storage.js`, `signals.js` | RAM-Teilnahmen, Beobachtungen und Berichte |
 | `public/app.js`, `public/style.css` | Shop und Verwaltung |
 | `test/` | Automatisierte Prüfungen |
 

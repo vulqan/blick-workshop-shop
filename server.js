@@ -1,5 +1,4 @@
 import { contentStatus, prepareCatalogContent } from './ad-content.js';
-import { missionFor } from './missions.js';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +36,7 @@ function json(res, status, value) {
 function roundPublic(round) {
   return round && { id: round.id, name: round.name, open: round.open, budget: round.budget, budgetMode: round.budgetMode, ownBudget: round.ownBudget };
 }
-function ownState(session) { return { ...state(session), budget: budgetStatus(session), workshop: roundPublic(store.activeRound()), participant: session.participant || null, mission: session.participant?.mission || missionFor(store.activeRound().id, session.id) }; }
+function ownState(session) { return { ...state(session), budget: budgetStatus(session), workshop: roundPublic(store.activeRound()), participant: session.participant || null }; }
 function removeParticipation(session) { cancelAnalysis(session); store.delete(session.participant.id); sessions.delete(session.id); }
 function expireParticipations() { for (const session of store.expired()) removeParticipation(session); }
 function roundSessions(id) { return [...sessions.values()].filter(session => session.participant?.roundId === id); }
@@ -123,7 +122,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/catalog') return json(res, 200, { products, categories, collections });
       const sessionId = cookieValue(req, 'blick_session');
       let session = sessions.get(sessionId) || createSession();
-      // Keep a valid anonymous session seed stable; still allocate no server-side profile.
+      // Keep a valid anonymous cookie stable without allocating a server-side profile.
       if (!sessions.has(sessionId) && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(sessionId || '')) session.id = sessionId;
       // Read-only anonymous requests do not allocate or persist sessions.
       res.setHeader('Set-Cookie', cookie('blick_session', session.id));
@@ -141,7 +140,7 @@ const server = http.createServer(async (req, res) => {
         if (contentStatus().preparing) fail('Werbetexte werden vor dem Workshop vorbereitet. Bitte gleich erneut starten.', 409);
         if (session.participant) fail('Beende oder lösche zuerst deine aktuelle Teilnahme.', 409);
         if (roundSessions(store.activeRound().id).length + store.completedReports(store.activeRound().id).length >= 500) fail('Diese Runde hat ihr Teilnahmelimit erreicht.', 409);
-        session = joinRound(store.activeRound(), body, missionFor(store.activeRound().id, session.id));
+        session = joinRound(store.activeRound(), body);
         store.insert(session); sessions.set(session.id, session); scheduleAnalysis(session);
         res.setHeader('Set-Cookie', cookie('blick_session', session.id));
         return json(res, 200, ownState(session));

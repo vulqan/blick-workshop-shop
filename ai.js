@@ -17,7 +17,7 @@ export function recommendationInput(session) {
   const facts = localFacts(session);
   const counts = new Map();
   for (const event of facts.events) { const key = `${event.productId}:${event.type}`; const item = counts.get(key) || { productId: event.productId, category: event.category, action: event.type, count: 0 }; item.count += 1; counts.set(key, item); }
-  return { interactions: [...counts.values()], assignedMission: session.participant?.mission ? { title: session.participant.mission.title, task: session.participant.mission.task } : null,
+  return { interactions: [...counts.values()],
     statedInterests: facts.statedInterests, shoppingGoal: ({self:'Für mich selbst',gift:'Ein Geschenk suchen',explore:'Einfach entdecken'})[session.preferences?.goal] || 'Einfach entdecken',
     favorites: facts.favorites, deliberateCart: facts.deliberateCart, deliberatePurchases: facts.deliberatePurchases };
 }

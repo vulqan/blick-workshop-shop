@@ -2,11 +2,6 @@ import { products, categories, weights, companionFor } from './catalog.js';
 import { persuasionSummary, reflectionSignals } from './signals.js';
 import { preparedAd, preparedQuestion } from './ad-content.js';
 
-const missionCategories = {
-  'free-afternoon': ['Kreativität', 'Musik', 'Sport'], 'small-getaway': ['Outdoor', 'Sport', 'Technik'],
-  'gift-and-self': ['Zuhause', 'Beauty', 'Musik'], 'cozy-evening': ['Zuhause', 'Gaming', 'Musik'],
-  'try-something': ['Kreativität', 'Musik', 'Sport'], 'everyday-upgrade': ['Technik', 'Zuhause', 'Mode']
-};
 export function localFacts(session) {
   const events = session.events || [];
   const recent = type => new Set(events.filter(event => event.type === type).map(event => event.productId));
@@ -41,8 +36,6 @@ export function buildLocalAnalysis(session) {
   const profile = localProfile(session);
   const leading = profile.filter(item => item.score > 0 && !item.excluded);
   const customized = session.settings.personalization && !session.uninterested;
-  const mission = session.participant?.mission;
-  const missionFocus = customized ? missionCategories[mission?.id] || [] : [];
   const available = products.filter(product => !session.excluded.includes(product.category));
   const observed = new Set(facts.events.map(event => event.productId));
   const evidence = [...new Set([...observed, ...facts.favorites, ...facts.deliberateCart, ...facts.deliberatePurchases.map(item => item.productId)])].filter(id => products.some(product => product.id === id));
@@ -55,8 +48,6 @@ export function buildLocalAnalysis(session) {
     if (leading[1]) for (const product of sort(available.filter(product => product.category === leading[1].category)).slice(0, 2)) choose(product, `Weitere Signale aus ${leading[1].category}.`);
     const last = [...facts.events].reverse().find(event => ['cart', 'detail', 'favorite'].includes(event.type));
     choose(last && companionFor(last.productId), 'Eine mögliche Ergänzung zu einem angesehenen oder ausgewählten Produkt.');
-  } else if (missionFocus.length) {
-    for (const category of missionFocus) for (const product of sort(available.filter(product => product.category === category)).slice(0, 2)) choose(product, `Ein Vorschlag für deine zufällige Mission „${mission.title}“.`);
   }
   // Reserve room for discoveries across categories; no signal is invented for these.
   const exploration = categories.filter(category => !customized || !leading.some(item => item.category === category));
@@ -70,12 +61,11 @@ export function buildLocalAnalysis(session) {
   let summary = focus ? `Deine erfassten Produktaktionen und Angaben zeigen Schwerpunkte bei ${focus}.` : 'Bisher gibt es keine ausreichenden erfassten Signale für einen Interessenschwerpunkt.';
   if (facts.deliberatePurchases.length) summary += ` Bewusst bestellt hast du ${names(facts.deliberatePurchases.map(item => item.productId))}.`;
   else if (facts.deliberateCart.length) summary += ` Bewusst im Warenkorb liegen ${names(facts.deliberateCart)}.`;
-  if (mission) summary += ` Deine Auswahl gehört zur zufällig zugeteilten Aufgabe „${mission.title}“.`;
   const persuasion = persuasionSummary(session);
   const reflectionQuestions = reflectionSignals(persuasion).slice(0, 3).map(signal => ({ signal, question: preparedQuestion(signal) }));
   const adProduct = selected[0];
   return { mode: 'local', model: 'Lokale Regeln', generatedAt: null, eventCount: facts.events.length,
-    summary, uncertainty: `${mission ? 'Die Aufgabe kann deine Auswahl erklären. ' : ''}${session.preferences?.goal === 'gift' ? 'Ein Geschenk muss keine eigene Vorliebe sein. ' : ''}Das sind vorläufige Vermutungen über Produktinteressen. Die beobachtete Reihenfolge beweist keine Werbewirkung.`,
+    summary, uncertainty: 'Ein Geschenk oder ein neugieriger Klick muss keine eigene Vorliebe sein. Das sind vorläufige Vermutungen über Produktinteressen. Die beobachtete Reihenfolge beweist keine Werbewirkung.',
     evidenceProductIds: evidence.slice(0, 12), recommendations: selected.slice(0, 8).map(product => ({ productId: product.id, reason: reasons.get(product.id) })),
-    ad: adProduct ? preparedAd(adProduct) : null, reflectionQuestions, personalized: customized && leading.length > 0, missionContext: customized && missionFocus.length > 0 };
+    ad: adProduct ? preparedAd(adProduct) : null, reflectionQuestions, personalized: customized && leading.length > 0 };
 }
